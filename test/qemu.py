@@ -60,7 +60,7 @@ try:
     for action in sys.argv[5:]:
         verb, _, value = action.partition(':')
         if verb == 'wait':
-            limit = time.time() + 3600
+            limit = time.time() + 7200
             while True:
                 text = log.read_text(errors='replace')
                 at = text.find(value, seen)

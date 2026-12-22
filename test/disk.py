@@ -77,7 +77,14 @@ def stock(emmc, disk):
 
 
 def installed(emmc, disk, usb):
-    for n in (1, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18):
+    logo = usb / 'kttv/logo.img'
+    if logo.exists():       # 로고 뒤쪽은 순정 그대로여야 한다
+        want = bytearray((emmc / 'mmcblk0p6.img').read_bytes())
+        want[:logo.stat().st_size] = logo.read_bytes()
+        disk.seek(START[5])
+        assert disk.read(len(want)) == want, '로고(p6)가 다르다'
+        print('로고가 맞다')
+    for n in (1, 3, 4, 5, *(() if logo.exists() else (6,)), 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18):
         if differs(disk, n, emmc / ('mmcblk0p%d.img' % n)):
             raise SystemExit('건드리면 안 되는 p%d가 바뀌었다' % n)
     disk.seek(START[1])
