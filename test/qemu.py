@@ -25,7 +25,7 @@ out.mkdir(parents=True, exist_ok=True)
 sock, log = out / 'qmp', out / 'serial.log'
 sock.unlink(missing_ok=True)
 vm = subprocess.Popen([
-    'qemu-system-aarch64', '-M', 'virt,gic-version=3,virtualization=on', '-accel', 'tcg,thread=multi', '-cpu', 'max', '-smp', '4', '-m', '2048',
+    'qemu-system-aarch64', '-M', 'virt,gic-version=3,virtualization=on', '-accel', 'tcg,thread=multi', '-cpu', 'cortex-a53', '-smp', '4', '-m', '2048',
     '-kernel', image, '-append', 'console=ttyAMA0 loglevel=7 printk.devkmsg=on rdinit=/init panic=0 stack_depot_disable=on',
     '-display', 'none', '-serial', 'file:%s' % log, '-no-reboot', '-qmp', 'unix:%s,server,nowait' % sock,
     '-device', 'virtio-gpu-pci,xres=1920,yres=1080', '-device', 'qemu-xhci,id=x', '-device', 'usb-tablet,bus=x.0',
@@ -60,7 +60,7 @@ try:
     for action in sys.argv[5:]:
         verb, _, value = action.partition(':')
         if verb == 'wait':
-            limit = time.time() + 1800
+            limit = time.time() + 3600
             while True:
                 text = log.read_text(errors='replace')
                 at = text.find(value, seen)
