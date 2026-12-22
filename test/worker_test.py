@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""첫 단계 앱의 root 프로세스(Worker)를 순정 백업의 사본으로 시험한다. 기기가 필요 없다.
+
+사용법: worker_test.py <앱 결과 폴더(classes)> <순정 백업 emmc 폴더> <spi-nor-4m.bin> <배포용 USB 폴더> <작업 폴더>
+작업 폴더는 백업과 같은 APFS 볼륨에 둔다. 파일을 복제(cp -c)로 만들어 자리를 차지하지 않는다.
+경우마다 사본을 새로 만들고 동시에 돌린다.
+"""
+import concurrent.futures
+import hashlib
+import pathlib
+import subprocess
+import sys
+
+classes, emmc, spi, usb, work = map(pathlib.Path, sys.argv[1:6])
+MIB = 1 << 20
+CMD = 'androidboot.selinux=disabled bootid=2'
+
+
+def clone(source, target):
+    subprocess.run(['cp', '-c', str(source), str(target)], check=True)
+    target.chmod(0o644)
+
+
+def patch(path, offset, data):
+    with open(path, 'r+b') as stream:
+        stream.seek(offset)
+        stream.write(data)
+
+
+def run(box, mode):
+    out = box / 'out.txt'
+    out.write_text('')
+    subprocess.run(['java', '-Dkttv.test.part=%s/p' % box, '-Dkttv.test.cmdline=%s/cmdline' % box,
+                    '-Dkttv.test.spi=%s/spi' % box, '-Dkttv.test.firmware=' + (box / 'firmware').read_text(), '-cp', str(classes),
+                    'net.quber.afactorymode.Worker', mode, str(box / 'usb'), '-', str(out)], check=True)
+    return out.read_text()
+
+
+def state(box):
+    return [hashlib.sha256((box / ('p%d' % n)).read_bytes()).hexdigest() for n in (1, 2, 3, 8, 10, 13, 18)]
+
+
+def case(name, mode, want, change=lambda box: None, written=False, after=lambda box, text: None):
+    box = work / name
+    (box / 'usb').mkdir(parents=True)
+    for n in range(1, 23):
+        clone(emmc / ('mmcblk0p%d.img' % n), box / ('p%d' % n))
+    clone(spi, box / 'spi')
+    subprocess.run(['cp', '-cR', '%s/' % usb, str(box / 'usb')], check=True)
+    (box / 'cmdline').write_text(CMD + '\n')
+    (box / 'firmware').write_text('1.0.2160')
+    change(box)
+    before = state(box)
+    text = run(box, mode)
+    same = state(box) == before
+    assert text.endswith('END %s\n' % want), (name, text)
+    assert same != written, (name, '기기에 쓴 것이 예상과 다르다', text)
+    after(box, text)
+    return name
+
+
+def armed(box, text):
+    env = (box / 'p2').read_bytes()
+    stock = (emmc / 'mmcblk0p2.img').read_bytes()
+    facts = (pathlib.Path(__file__).parent / '../installer/facts.h').read_text()
+    assert hashlib.sha256(env[:0x10000]).hexdigest() in facts and env[0x10000:] == stock[0x10000:]
+    misc = (box / 'p10').read_bytes()
+    assert misc[:64] == b'boot-kernel'.ljust(32, b'\0') + b'install-success-2'.ljust(32, b'\0')
+    assert misc[64:] == (emmc / 'mmcblk0p10.img').read_bytes()[64:]
+    rows = [row.split() for row in (box / 'usb/kttv/manifest.txt').read_text().splitlines()]
+    for want, _, image in rows[:2]:
+        path = box / 'usb' / image if image == 'kttvboot.img' else box / 'usb/kttv' / image
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == want, image
+    # 다음 부팅: 부트로더가 p2를 SPI로 옮기고 misc를 지운다. 그 상태로 다시 확인하면 active여야 한다.
+    patch(box / 'spi', 0x100000, env[:0x20000])
+    patch(box / 'p10', 0, bytes(0x1800))
+    (box / 'cmdline').write_text(CMD + ' kttv_env=2 kttv_fs= initrd=0x4000000\n')
+    again = run(box, 'check')
+    assert again.endswith('END active\n') and '읽지 못했어요' in again, again
+    before = state(box)
+    assert run(box, 'arm').endswith('END armed\n') and state(box) == before
+
+
+def middle(box):
+    """p2는 바뀌었는데 misc를 쓰기 전에 전원이 나간 상태"""
+    run(box, 'arm')
+    patch(box / 'p10', 0, bytes(64))
+
+
+CASES = [
+    ('ready', 'check', 'ready', lambda b: None, False,
+     lambda b, t: list((b / 'usb/kttv/backup').glob('*/spi-nor.bin'))[0]),
+    ('arm', 'arm', 'armed', lambda b: (b / 'usb/kttv/job.txt').write_text('restore x\n'), True, armed),
+    ('resume', 'arm', 'armed', middle, True),
+    ('firmware', 'arm', 'bad', lambda b: (b / 'firmware').write_text('1.0.2070')),
+    ('slot1', 'arm', 'bad', lambda b: (b / 'cmdline').write_text('bootid=1\n')),
+    ('p1', 'arm', 'bad', lambda b: patch(b / 'p1', 100, b'x')),
+    ('p2-env', 'arm', 'bad', lambda b: patch(b / 'p2', 100, b'x')),
+    ('p2-sig', 'arm', 'bad', lambda b: patch(b / 'p2', 0x10010, b'x')),
+    ('p8-used', 'arm', 'bad', lambda b: patch(b / 'p8', 0, b'x')),
+    ('p13', 'arm', 'bad', lambda b: patch(b / 'p13', 4000000, b'x')),
+    ('p18', 'arm', 'bad', lambda b: patch(b / 'p18', 9000000, b'x')),
+    ('misc', 'arm', 'bad', lambda b: patch(b / 'p10', 0, b'boot-recovery')),
+    ('spi-copy', 'arm', 'bad', lambda b: patch(b / 'spi', 0x200010, b'x')),
+    ('fastboot', 'arm', 'bad', lambda b: patch(b / 'spi', 0x7000, b'x')),
+    ('usb-missing', 'arm', 'bad', lambda b: (b / 'usb/kttv/system.img').unlink()),
+    ('usb-corrupt', 'arm', 'bad', lambda b: patch(b / 'usb/kttvboot.img', 5 * MIB, b'xxxx')),
+    ('small', 'arm', 'bad', lambda b: (b / 'p22').write_bytes(bytes(MIB))),
+]
+with concurrent.futures.ThreadPoolExecutor(6) as pool:
+    for job in [pool.submit(case, *row) for row in CASES]:
+        print('통과', job.result())
+print('모두 통과:', len(CASES))

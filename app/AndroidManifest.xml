@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB 설치의 첫 단계 앱. 패키지와 액티비티 이름은 순정 OS가 USB에서 실행해 주는 이름을 그대로 쓴다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="net.quber.afactorymode" android:versionCode="100" android:versionName="kttv-installer-1">
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="22" />
+    <application android:allowBackup="false" android:label="테이블TV 설치">
+        <activity android:name="net.quber.afactorymode.AFactoryModeMainActivity"
+            android:exported="true" android:screenOrientation="landscape"
+            android:configChanges="orientation|keyboard|keyboardHidden|screenSize"
+            android:theme="@android:style/Theme.Black.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
