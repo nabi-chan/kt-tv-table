@@ -11,9 +11,9 @@ LAST=tap:1380,895                         # 확인 화면의 오른쪽 버튼
 STOCK_INSTALL=tap:400,895 STOCK_EXIT=tap:1520,895
 OURS_UPDATE=tap:320,895 OURS_FRESH=tap:740,895 OURS_RESTORE=tap:1160,895
 box() { rm -rf "${W:?}/$1"; mkdir -p "$W/$1"; cp --reflink=auto "$W/$2" "$W/$1/disk.img"; cp --reflink=auto "$W/$3" "$W/$1/usb.img"; }
-qemu() { local n=$1; shift; python3 -u "$HERE/qemu.py" "$IMAGE" "$W/$n/disk.img" "$W/$n/usb.img" "$W/$n" "$@"; }
+qemu() { local n=$1; shift; python3 -u "$HERE/qemu.py" "$IMAGE" "$W/$n/disk.img" "$W/$n/usb.img" "$W/$n" "$@" || exit 1; }
 installed() { python3 "$HERE/disk.py" installed "$EMMC" "$W/$1/disk.img" "$USBDIR"; }
-same() { cmp "$W/$1/disk.img" "$W/$2" && echo "기기에 쓴 것이 없다"; }
+same() { cmp "$W/$1/disk.img" "$W/$2" && echo "기기에 쓴 것이 없다" || exit 1; }
 poke() { printf 'KTTVBAD!' | dd of="$1" bs=1 seek="$2" conv=notrunc status=none; }
 
 run() {
@@ -63,9 +63,13 @@ PY
     fullusb)      # USB에 백업할 자리가 없으면 멈춘다
       box $1 disk0.img usbsmall.img
       qemu $1 wait:"page: 기가지니" $STOCK_INSTALL wait:"page: LineageOS" $LAST wait:"FAIL: USB의 남은 공간" shot:fail; same $1 disk0.img ;;
+    restore-again) # restore가 끊긴 상태에서 한 번 더 이어서
+      qemu restore wait:"resume restore" wait:"restore complete" wait:"page: 순정으로 되돌렸어요" shot:done unplug reboot
+      python3 "$HERE/disk.py" stock "$EMMC" "$W/restore/disk.img" ;;
     *) echo "모르는 경우: $1"; return 1 ;;
   esac
 }
-for c in "$@"; do ( run "$c" && echo "PASS $c" || echo "FAIL $c" ) > "$W/$c.log" 2>&1 & done
+# &&로 이으면 run 안에서는 set -e가 듣지 않는다. 그래서 qemu와 same이 직접 끝낸다.
+for c in "$@"; do ( ( run "$c" ) && echo "PASS $c" || echo "FAIL $c" ) > "$W/$c.log" 2>&1 & done
 wait
 grep -hE '^(PASS|FAIL) ' $(printf "$W/%s.log " "$@")
