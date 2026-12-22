@@ -29,8 +29,8 @@ vm = subprocess.Popen([
     '-kernel', image, '-append', 'console=ttyAMA0 loglevel=7 printk.devkmsg=on rdinit=/init panic=0 stack_depot_disable=on',
     '-display', 'none', '-serial', 'file:%s' % log, '-no-reboot', '-qmp', 'unix:%s,server,nowait' % sock,
     '-device', 'virtio-gpu-pci,xres=1920,yres=1080', '-device', 'qemu-xhci,id=x', '-device', 'usb-tablet,bus=x.0',
-    '-device', 'usb-kbd,bus=x.0', '-device', 'sdhci-pci', '-drive', 'if=none,id=emmc,format=raw,cache=unsafe,file=' + disk,
-    '-device', 'sd-card,drive=emmc', '-drive', 'if=none,id=stick,format=raw,cache=unsafe,file=' + usb,
+    '-device', 'usb-kbd,bus=x.0', '-device', 'sdhci-pci', '-drive', 'if=none,id=emmc,format=raw,cache=unsafe,aio=io_uring,file=' + disk,
+    '-device', 'sd-card,drive=emmc', '-drive', 'if=none,id=stick,format=raw,cache=unsafe,aio=io_uring,file=' + usb,
     '-device', 'usb-storage,bus=x.0,drive=stick,id=stick0,removable=on'])
 for _ in range(100):
     if sock.exists():
