@@ -208,7 +208,7 @@ public class AFactoryModeMainActivity extends Activity {
             body.setText("전원과 USB를 뽑지 마세요. 잠시 뒤 설치 화면이 나와요.");
         } else {
             title.setText("설치할 수 없어요");
-            body.setText("기기의 부팅 설정은 바뀌지 않았어요. 자세한 내용은 USB의 kttv/report.txt에 있어요.");
+            body.setText("기기의 부팅 설정은 바뀌지 않았어요. 이 화면을 사진으로 남겨 주세요.");
         }
     }
 

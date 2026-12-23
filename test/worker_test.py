@@ -87,6 +87,17 @@ def middle(box):
     patch(box / 'p10', 0, bytes(64))
 
 
+def diagnosed(box, text, words):
+    """막힌 이유와 원인을 볼 자료가 USB에 남아야 한다."""
+    assert words in text and '저장하지 못했어요' not in text, text
+    assert words in (box / 'usb/kttv/report.txt').read_text()
+    folder, = (box / 'usb/kttv/diag').iterdir()
+    assert (folder / 'spi-nor.bin').read_bytes() == (box / 'spi').read_bytes()
+    assert (folder / 'p01.bin').read_bytes() == (box / 'p1').read_bytes()[:MIB]
+    assert (folder / 'p02.bin').read_bytes() == (box / 'p2').read_bytes()[:MIB]
+    assert len((folder / 'info.txt').read_text().splitlines()) == 2 + 22 + 64
+
+
 CASES = [
     ('ready', 'check', 'ready', lambda b: None, False,
      lambda b, t: list((b / 'usb/kttv/backup').glob('*/spi-nor.bin'))[0]),
@@ -101,7 +112,8 @@ CASES = [
     ('p13', 'arm', 'bad', lambda b: patch(b / 'p13', 4000000, b'x')),
     ('p18', 'arm', 'bad', lambda b: patch(b / 'p18', 9000000, b'x')),
     ('misc', 'arm', 'bad', lambda b: patch(b / 'p10', 0, b'boot-recovery')),
-    ('spi-copy', 'arm', 'bad', lambda b: patch(b / 'spi', 0x200010, b'x')),
+    ('spi-copy', 'check', 'bad', lambda b: patch(b / 'spi', 0x200010, b'x'), False, lambda b, t: diagnosed(b, t, '달라요')),
+    ('spi-empty', 'check', 'bad', lambda b: patch(b / 'spi', 0x200000, b'\xff' * 0x20000), False, lambda b, t: diagnosed(b, t, '비어 있어요')),
     ('fastboot', 'arm', 'bad', lambda b: patch(b / 'spi', 0x7000, b'x')),
     ('usb-missing', 'arm', 'bad', lambda b: (b / 'usb/kttv/system.img').unlink()),
     ('usb-corrupt', 'arm', 'bad', lambda b: patch(b / 'usb/kttvboot.img', 5 * MIB, b'xxxx')),

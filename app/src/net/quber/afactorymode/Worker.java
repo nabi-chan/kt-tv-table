@@ -15,6 +15,7 @@ import java.util.zip.CRC32;
  *   Worker <check|arm|reboot> <USB 폴더> <SPI 라이브러리> <결과 파일>
  *
  * check  기기와 USB가 설치 조건에 맞는지 본다. 기기 저장소에는 쓰지 않는다. USB에 kttv/report.txt와 SPI NOR 사본을 남긴다.
+ *        조건에 맞지 않으면 원인을 볼 수 있게 kttv/diag/<기기 번호>/에 부팅에 쓰는 영역의 사본을 남긴다.
  * arm    같은 확인을 다시 한 뒤 부트 환경변수를 바꾸고 재부팅한다. 다음 부팅부터 부트로더가 USB의 설치 커널을 먼저 찾는다.
  *        쓰는 곳은 eMMC p2의 앞 64 KiB와 p10(misc)의 앞 64바이트뿐이다. SPI NOR에는 부트로더가 스스로 옮긴다.
  * reboot 이미 바뀌어 있을 때 재부팅만 한다.
@@ -72,7 +73,10 @@ public final class Worker {
         }
         try {
             save(new File(args[1], "kttv/report.txt"), lines.toString().getBytes("UTF-8"));
-        } catch (Throwable ignored) { }
+            sync();     // 바로 USB를 빼도 남아 있게 한다
+        } catch (Throwable error) {
+            line("BAD USB에 결과를 저장하지 못했어요. " + error);
+        }
         line("END " + end);
         if (end.equals("armed") || end.equals("reboot")) reboot();
     }
@@ -102,8 +106,9 @@ public final class Worker {
         byte[] spi = spi(library);
         String spiEnv = sha256(Arrays.copyOfRange(spi, 0x100000, 0x100000 + ENV));
         must(sha256(Arrays.copyOf(spi, Facts.FASTBOOT_BYTES)).equals(Facts.FASTBOOT), "부트로더", "부트로더 버전이 달라요.");
-        must(sha256(Arrays.copyOfRange(spi, 0x200000, 0x200000 + HEAD)).equals(Facts.P1_HEAD),
-            "정품 부팅 설정 사본", "부트로더 쪽에 정품 부팅 설정 사본이 없어요. 이 기기에는 설치할 수 없어요.");
+        byte[] copy = Arrays.copyOfRange(spi, 0x200000, 0x200000 + HEAD);
+        must(sha256(copy).equals(Facts.P1_HEAD), "정품 부팅 설정 사본", blank(copy)
+            ? "부트로더 쪽에 정품 부팅 설정 사본이 없어요. 비어 있어요." : "부트로더 쪽의 정품 부팅 설정 사본이 확인된 것과 달라요.");
         must(spiEnv.equals(Facts.ENV_STOCK) || spiEnv.equals(Facts.ENV_OURS), "지금 쓰는 부팅 설정", "지금 쓰는 부팅 설정이 예상과 달라요.");
 
         // ---- USB ----
@@ -119,7 +124,10 @@ public final class Worker {
             must(have >= need + USB_SPARE, "USB의 남은 공간",
                 "USB의 남은 공간이 부족해요. 순정 백업에 " + (need >> 20) + " MB가 필요해요. 16 GB 이상의 USB를 쓰세요.");
         }
-        if (!good) return "bad";
+        if (!good) {
+            diagnose(new File(kttv, "diag/" + id), spi, cmdline, firmware);
+            return "bad";
+        }
         backup.mkdirs();
         File spiCopy = new File(backup, "spi-nor.bin");
         if (!spiCopy.isFile() && spiEnv.equals(Facts.ENV_STOCK)) save(spiCopy, spi);
@@ -223,6 +231,28 @@ public final class Worker {
             throw new Stop("부트로더를 읽지 못했어요. " + (reply == null ? "" : new String(reply[0], "UTF-8").split("\n")[0]));
         }
         return reply[1];
+    }
+
+    private static boolean blank(byte[] data) {
+        for (byte value : data) if (value != data[0]) return false;
+        return data[0] == 0 || data[0] == -1;
+    }
+
+    /** 왜 안 되는지 나중에 볼 수 있게 읽은 것을 USB에 남긴다. 기기 고유값이 들어 있을 수 있다. */
+    private static void diagnose(File folder, byte[] spi, String cmdline, String firmware) throws Exception {
+        line("RUN 원인을 볼 자료를 USB에 저장하고 있어요");
+        folder.mkdirs();
+        StringBuilder info = new StringBuilder("firmware " + firmware + "\ncmdline " + cmdline + "\n");
+        for (int n = 1; n <= 22; n++) info.append("p").append(n).append(' ').append(length(n)).append('\n');
+        for (int at = 0; at < spi.length; at += ENV) {
+            byte[] block = Arrays.copyOfRange(spi, at, at + ENV);
+            info.append(String.format("spi %06x ", at)).append(blank(block) ? "blank " + (block[0] & 255) : sha256(block)).append('\n');
+        }
+        save(new File(folder, "info.txt"), info.toString().getBytes("UTF-8"));
+        save(new File(folder, "spi-nor.bin"), spi);
+        for (int n : new int[] {1, 2}) save(new File(folder, "p0" + n + ".bin"), read(PART + n, 0, (int) Math.min(length(n), MIB)));
+        save(new File(folder, "p10.bin"), read(PART + "10", 0, BCB));
+        sync();
     }
 
     private static String[] manifest(File kttv, String name) throws Exception {
