@@ -1,0 +1,5 @@
+# 실행기가 받는 Python. 한 줄에 `버전 플랫폼 URL SHA256`. pack.py가 실행기에 넣는다.
+# python-build-standalone 20261211의 install_only(Tkinter 포함). npay-connect의 app/toolchain.lock과 같은 값이다.
+3.12.16 macos-arm64 https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-aarch64-apple-darwin-install_only.tar.gz d23c2f686408b109ed02e3ad3aa23cbd7dcc2da2cc98b52a7992f1b368a74d97
+3.12.16 macos-x64 https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-x86_64-apple-darwin-install_only.tar.gz d642d077d284f2cb95c9ddef23f186257f3383ea6a8d249c54cb4129f6f0a88e
+3.12.16 windows-x64 https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-x86_64-pc-windows-msvc-install_only.tar.gz f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82
