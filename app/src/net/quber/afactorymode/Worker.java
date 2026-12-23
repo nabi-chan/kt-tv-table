@@ -259,7 +259,7 @@ public final class Worker {
         if (reply == null || reply[1].length != 4 << 20) {
             String why = "";
             if (reply != null) for (String row : new String(reply[0], "UTF-8").split("\n")) if (row.startsWith("reason=")) why = row.substring(7);
-            throw new Stop(UNREAD + " (" + why + ")");
+            throw new Stop(UNREAD + " 전원 어댑터를 뽑았다 다시 꽂고 해 보세요. (" + why + ")");
         }
         return reply[1];
     }
