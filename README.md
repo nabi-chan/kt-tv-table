@@ -2,7 +2,7 @@
 
 USB 메모리 하나로 KT 기가지니 테이블TV `CT1105_BW`(펌웨어 1.0.2160)에 LineageOS를 설치한다. PC, adb, 분해가 필요 없다. 업데이트와 순정 복원도 같은 USB로 한다.
 
-> 실기에서 업데이트(첫 기기), 순정 백업과 처음부터 설치(두 번째 기기)를 확인했다. 순정 복원은 QEMU로만 했다. 진행 상황은 [docs/steps/39](../../docs/steps/39_USB-설치-툴.md)에 있다.
+> 실기에서 업데이트(첫 기기), 순정 백업과 처음부터 설치(두 번째 기기)를 확인했다. 순정 복원은 QEMU로만 했다. 진행 기록은 kt-table-tv 저장소의 `docs/steps/39_USB-설치-툴.md`에 있다.
 
 ## 사용법
 
@@ -20,6 +20,15 @@ USB 메모리 하나로 KT 기가지니 테이블TV `CT1105_BW`(펌웨어 1.0.21
 - 터치가 안 되면 리모컨(적외선)의 방향키로 버튼을 고르고 확인을 누른다. 본체의 음량·전원 버튼으로도 된다.
 - **USB의 `kttv/backup/`을 PC에 따로 보관한다.** 순정으로 돌아가는 유일한 사본이고, 그 기기의 고유값이 들어 있어 남에게 주면 안 된다.
 
+## kt-table-tv 저장소와의 관계
+
+기기 조사, 커널, LineageOS 빌드를 하는 `kt-table-tv` 저장소에서 설치 툴만 뽑았다(2026-12-23). 앱(SPI 읽기 코드는 ktt 저장소의 것을 쓴다), 설치 프로그램, USB 만들기 창은 여기서 만든다. 다음은 `kt-table-tv`가 있어야 한다. 옆 폴더(`../kt-table-tv`)에 두거나 `KT_TABLE_TV`로 위치를 준다.
+
+- 설치 커널과 내장 저장소용 커널: `tools/kernel/build.sh`
+- QEMU 시험의 디스크 만들기(`test/disk.py`): `tools/probe-app`, `tools/emmc-install`의 스크립트
+
+코드 주석의 `docs/...`와 `tools/...`도 그 저장소의 경로다.
+
 ## 구성
 
 | 폴더·파일 | 내용 |
@@ -29,6 +38,7 @@ USB 메모리 하나로 KT 기가지니 테이블TV `CT1105_BW`(펌웨어 1.0.21
 | `make_usb.py` | USB 폴더를 만든다. `--dist`면 커널 안의 제조사 BL31을 비우고, 앱이 설치하는 기기에서 꺼내 채운다 |
 | `check_dist.py` | 배포하면 안 되는 것이 들었는지 본다 |
 | `convert_backup.py` | 전에 `dd`로 뜬 순정 백업을 이 툴의 백업 형식으로 바꾼다 |
+| `export-tools/` | USB 만들기 창(macOS, Windows). [README](export-tools/README.md) |
 | `test/` | 시험. 아래 참고 |
 
 쓰는 파티션은 p2, p6(로고가 있을 때), p8, p10, p19~p21뿐이다. SPI NOR에는 직접 쓰지 않는다. 부트로더가 p2의 환경변수를 스스로 옮긴다. 모든 쓰기는 비교 → 쓰기 → 다시 읽어 비교 순서다. 커널(p8)을 맨 끝에 쓰므로, 끝나기 전에는 USB의 설치 커널로만 부팅한다.
@@ -37,12 +47,12 @@ USB 메모리 하나로 KT 기가지니 테이블TV `CT1105_BW`(펌웨어 1.0.21
 
 ```sh
 # 1. 앱 (macOS)
-JAVA_HOME=/opt/homebrew/opt/openjdk@25 tools/usb-installer/app/build.sh <앱 폴더>
+JAVA_HOME=/opt/homebrew/opt/openjdk@25 app/build.sh <앱 폴더>
 # 2. 설치 프로그램과 설치 커널 (arm64 Linux)
-tools/usb-installer/installer/build.sh <프로그램 폴더>
-INSTALLER_OUT=<프로그램 폴더> OUT=<커널 폴더> tools/kernel/build.sh installer
+installer/build.sh <프로그램 폴더>
+INSTALLER_OUT=<프로그램 폴더> OUT=<커널 폴더> $KT_TABLE_TV/tools/kernel/build.sh installer
 # 3. USB 폴더
-tools/usb-installer/make_usb.py --apk <앱 폴더>/SmartFactory.apk --boot <커널 폴더>/kttvboot.img \
+make_usb.py --apk <앱 폴더>/SmartFactory.apk --boot <커널 폴더>/kttvboot.img \
   --kernel <내장 저장소용 kttvboot.img> --system <system.img> --version <번호> [--logo <p6 이미지>] [--dist] <출력 폴더>
 ```
 

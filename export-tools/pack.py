@@ -4,7 +4,7 @@
 사용법: pack.py --base <릴리스 자산 주소> <배포용 USB 폴더> <출력 폴더>
   예: pack.py --base https://github.com/<계정>/<저장소>/releases/download/<태그> usb-064-dist out/
 
-USB 폴더는 tools/usb-installer/make_usb.py --dist로 만들고 check_dist.py를 통과한 것이어야 한다.
+USB 폴더는 make_usb.py --dist로 만들고 check_dist.py를 통과한 것이어야 한다.
 여기서도 정해진 파일만 있는지, 커널의 제조사 BL31 자리가 비었는지 본다. 개인용 폴더(순정 백업, 로고, GApps용 커널)는 걸린다.
 """
 import argparse
@@ -18,7 +18,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 FACTS = dict(re.findall(r'^#define FACT_(\w+) "?([^"\n]+)"?$',
-                        (HERE.parent / 'tools/usb-installer/installer/facts.h').read_text('utf-8'), re.M))
+                        (HERE.parent / 'installer/facts.h').read_text('utf-8'), re.M))
 BL31_AT, BL31_LEN = int(FACTS['BL31_OFFSET']), int(FACTS['BL31_BYTES'])
 
 

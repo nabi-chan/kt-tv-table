@@ -25,9 +25,9 @@ FACTS = dict(re.findall(r'^#define FACT_(\w+) "?([^"\n]+)"?$', (HERE / '../insta
 
 
 def ours(stock):
-    """앱의 Worker.environment와 같은 결과를 따로 만든다. 서로 견주려고 tools/의 스크립트를 쓴다."""
+    """앱의 Worker.environment와 같은 결과를 따로 만든다. 서로 견주려고 kt-table-tv 저장소의 스크립트를 쓴다."""
     import tempfile
-    tools = HERE.parents[1]
+    tools = pathlib.Path(os.environ.get('KT_TABLE_TV') or HERE.parents[1] / 'kt-table-tv') / 'tools'
     with tempfile.TemporaryDirectory() as box:
         a, b, c = (os.path.join(box, n) for n in 'abc')
         open(a, 'wb').write(stock)
