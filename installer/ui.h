@@ -423,6 +423,7 @@ static int ask(struct button *b, int n)
 		b[i].w = w;
 		b[i].h = 130;
 	}
+	text(140, 990, 40, C_DIM, "터치하거나, 리모컨 방향키로 고르고 확인을 누르세요.");
 	n = choose(b, n);
 	say("chose: %s", b[n].label);
 	return n;

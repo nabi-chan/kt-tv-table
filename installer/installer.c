@@ -1031,15 +1031,29 @@ static int confirm(const char *title, const char *body, const char *go, uint32_t
 	return ask(b, 2) == 1;
 }
 
+static void backup_only(void)
+{
+	page("순정 시스템을 백업하고 있어요");
+	lines(240, C_DIM, "끝날 때까지 전원과 USB를 뽑지 마세요. 기기의 내용은 바꾸지 않아요.");
+	backup();
+}
+
 static void work(const char *job)
 {
 	spit(KTTV "/job.txt", job);
-	if (!strncmp(job, "restore", 7))
+	if (!strncmp(job, "backup", 6))
+		backup_only();
+	else if (!strncmp(job, "restore", 7))
 		restore();
 	else
 		install(!strncmp(job, "update", 6));
 	unlink(KTTV "/job.txt");
 	sync();
+	if (!strncmp(job, "backup", 6))
+		finish("백업이 끝났어요",
+		       "이제 USB를 빼세요. 빼면 자동으로 다시 시작해요.\n"
+		       "USB의 kttv/backup 폴더를 컴퓨터에도 복사해 두세요.\n"
+		       "설치하려면 USB를 꽂고 다시 켜세요.");
 	if (!strncmp(job, "restore", 7))
 		finish("순정으로 되돌렸어요",
 		       "이제 USB를 빼세요. 빼면 자동으로 다시 시작해요.\n"
@@ -1060,9 +1074,9 @@ static void menu(void)
 		page("기가지니 테이블TV 설치");
 		lines(260, C_TEXT, info);
 		if (sys_now == SYS_STOCK) {
-			struct button b[] = { { "설치", C_ACCENT, have && env_now == ENV_OURS }, { "순정 복원", C_PANEL, saved },
-					      { "끝내기", C_PANEL, 1 } };
-			int pick = ask(b, 3);
+			struct button b[] = { { "설치", C_ACCENT, have && env_now == ENV_OURS }, { "백업만 하기", C_PANEL, !saved },
+					      { "순정 복원", C_PANEL, saved }, { "끝내기", C_PANEL, 1 } };
+			int pick = ask(b, 4);
 
 			if (pick == 0 &&
 			    confirm("LineageOS를 설치할까요?",
@@ -1071,9 +1085,13 @@ static void menu(void)
 					    "USB가 느리면 30분 넘게 걸릴 수 있어요.",
 				    "지우고 설치", C_DANGER))
 				snprintf(job, sizeof(job), "install %s\n", device_id), work(job);
-			if (pick == 1 && confirm("순정으로 되돌릴까요?", "백업한 때의 상태로 돌아가요.", "되돌리기", C_DANGER))
+			if (pick == 1 && confirm("순정 시스템을 백업할까요?",
+						 "USB에 백업만 하고 설치하지 않아요.\nUSB가 느리면 30분 넘게 걸릴 수 있어요.",
+						 "백업하기", C_ACCENT))
+				snprintf(job, sizeof(job), "backup %s\n", device_id), work(job);
+			if (pick == 2 && confirm("순정으로 되돌릴까요?", "백업한 때의 상태로 돌아가요.", "되돌리기", C_DANGER))
 				snprintf(job, sizeof(job), "restore %s\n", device_id), work(job);
-			if (pick == 2)
+			if (pick == 3)
 				break;
 		} else {
 			struct button b[] = { { "업데이트", C_ACCENT, have && sys_now == SYS_OURS }, { "처음부터 설치", C_PANEL, have },
@@ -1125,7 +1143,7 @@ int main(void)
 
 		/* 다른 기기에서 하던 작업이면 무시한다 */
 		if (sscanf(job, "%15s %12s", kind, id) == 2 && !strcmp(id, device_id) &&
-		    (!strcmp(kind, "install") || !strcmp(kind, "update") || !strcmp(kind, "restore"))) {
+		    (!strcmp(kind, "install") || !strcmp(kind, "update") || !strcmp(kind, "restore") || !strcmp(kind, "backup"))) {
 			say("resume %s", kind);
 			work(job);
 		}
