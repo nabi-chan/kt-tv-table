@@ -26,10 +26,9 @@ fetch() {
 fetch platform.pk8 1ad8ef556870edb70f69a9d3c112544c07de5162ba440d84d33f8bb0c5962875
 fetch platform.x509.pem 9837de028f460c35cc8d3fa45f14eecce30f6fbfe4b93d399aef1acb80c20d14
 
-# SPI 읽기용 네이티브 라이브러리. tools/probe-app/build.sh와 같다: ktt(MIT, 029c321)의 소스에서 모델 검사 문자열만 바꾼다.
+# SPI 읽기용 네이티브 라이브러리. ktt(MIT, 029c321)의 소스를 patch_spi.py로 고친다.
 echo "6c49148aa1b7bf6562c0ba2b4dcfeea38d0495704733bb848a21cfbdc2e23169  $KTT/spi_identity.c" | shasum -a 256 -c - >/dev/null
-sed 's/"ro.product.model", "CT1105_SB"/"ro.product.model", "CT1105_BW"/' "$KTT/spi_identity.c" > "$OUT/native/spi_identity.c"
-[ "$(diff "$KTT/spi_identity.c" "$OUT/native/spi_identity.c" | grep -c '^[<>]')" = 2 ]
+python3 "$HERE/patch_spi.py" "$KTT/spi_identity.c" "$OUT/native/spi_identity.c"
 "$NDK_BIN/clang" --target=armv7a-linux-androideabi22 -std=c11 -O2 -marm -shared -fPIC -fvisibility=hidden \
   -fstack-protector-strong -Wall -Wextra -Werror -Wl,--no-undefined -Wl,-z,relro,-z,now -Wl,--hash-style=both \
   -Wl,--pack-dyn-relocs=none -Wl,-soname,libhome_panel_spi.so \

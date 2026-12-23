@@ -62,6 +62,7 @@ tools/usb-installer/make_usb.py --apk <앱 폴더>/SmartFactory.apk --boot <커�
 
 | 시험 | 도는 곳 | 내용 |
 |---|---|---|
-| `worker_test.py` | macOS | 앱의 확인·쓰기 코드를 순정 백업 사본으로 17가지 경우에 돌린다 |
+| `worker_test.py` | macOS | 앱의 확인·쓰기 코드를 순정 백업 사본으로 22가지 경우에 돌린다 |
+| `spi_test.c` | macOS | 확인 앱의 SPI 읽기를 가짜 제어기로 돌려, 전원을 켠 뒤 여러 번 읽어도 되는지 본다 |
 | `sha256_test.py` | arm64 Linux | SHA-256을 `hashlib`과 비교한다 |
 | `qemu_cases.sh` | arm64 Linux | 설치 커널을 QEMU로 띄워 화면을 누른다. 커널은 `KTTV_QEMU=1`로 따로 빌드한다. 한 경우에 수십 분 걸리는 것이 있다(QEMU의 SD 카드가 느리다) |
