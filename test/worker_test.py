@@ -88,6 +88,11 @@ def middle(box):
     patch(box / 'p10', 0, bytes(64))
 
 
+def plain(box, text):
+    """통과했으면 사본이 무엇인지 따로 말하지 않는다 (은솔 결정)."""
+    assert 'OK 정품 부팅 설정 사본\n' in text and not (box / 'usb/kttv/diag').exists(), text
+
+
 def slot2(box):
     patch(box / 'spi', 0x200000, (emmc / 'mmcblk0p2.img').read_bytes()[:0x20000])
 
@@ -129,7 +134,7 @@ CASES = [
     ('spi-copy', 'check', 'bad', lambda b: patch(b / 'spi', 0x200010, b'x'), False, lambda b, t: diagnosed(b, t, '내용이 깨졌어요')),
     ('spi-empty', 'check', 'bad', lambda b: patch(b / 'spi', 0x200000, b'\xff' * 0x20000), False, lambda b, t: diagnosed(b, t, '비어 있어요')),
     # 두 번째 기기처럼 사본이 다른 슬롯의 정품이면 서명으로 통과한다
-    ('spi-slot2', 'check', 'ready', slot2, False, lambda b, t: diagnosed(b, t, '슬롯 2')),
+    ('spi-slot2', 'check', 'ready', slot2, False, plain),
     ('spi-slot2-arm', 'arm', 'armed', slot2, True, armed),
     ('spi-forged', 'arm', 'bad', forged, False, lambda b, t: diagnosed(b, t, '서명이 맞지 않아요')),
     ('spi-key', 'arm', 'bad', lambda b: (slot2(b), patch(b / 'spi', 0x40, b'x'))),
