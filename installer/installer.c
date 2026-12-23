@@ -1074,9 +1074,10 @@ static void menu(void)
 		page("기가지니 테이블TV 설치");
 		lines(260, C_TEXT, info);
 		if (sys_now == SYS_STOCK) {
-			struct button b[] = { { "설치", C_ACCENT, have && env_now == ENV_OURS }, { "백업만 하기", C_PANEL, !saved },
-					      { "순정 복원", C_PANEL, saved }, { "끝내기", C_PANEL, 1 } };
-			int pick = ask(b, 4);
+			/* 가운데 버튼은 이 기기의 백업이 없으면 백업, 있으면 복원이다 (은솔 결정) */
+			struct button b[] = { { "설치", C_ACCENT, have && env_now == ENV_OURS },
+					      { saved ? "순정 복원" : "순정 백업", C_PANEL, 1 }, { "끝내기", C_PANEL, 1 } };
+			int pick = ask(b, 3);
 
 			if (pick == 0 &&
 			    confirm("LineageOS를 설치할까요?",
@@ -1085,13 +1086,13 @@ static void menu(void)
 					    "USB가 느리면 30분 넘게 걸릴 수 있어요.",
 				    "지우고 설치", C_DANGER))
 				snprintf(job, sizeof(job), "install %s\n", device_id), work(job);
-			if (pick == 1 && confirm("순정 시스템을 백업할까요?",
+			if (pick == 1 && !saved && confirm("순정 시스템을 백업할까요?",
 						 "USB에 백업만 하고 설치하지 않아요.\nUSB가 느리면 30분 넘게 걸릴 수 있어요.",
 						 "백업하기", C_ACCENT))
 				snprintf(job, sizeof(job), "backup %s\n", device_id), work(job);
-			if (pick == 2 && confirm("순정으로 되돌릴까요?", "백업한 때의 상태로 돌아가요.", "되돌리기", C_DANGER))
+			if (pick == 1 && saved && confirm("순정으로 되돌릴까요?", "백업한 때의 상태로 돌아가요.", "되돌리기", C_DANGER))
 				snprintf(job, sizeof(job), "restore %s\n", device_id), work(job);
-			if (pick == 3)
+			if (pick == 2)
 				break;
 		} else {
 			struct button b[] = { { "업데이트", C_ACCENT, have && sys_now == SYS_OURS }, { "처음부터 설치", C_PANEL, have },
