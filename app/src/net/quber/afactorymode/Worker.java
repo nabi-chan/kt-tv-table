@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.RandomAccessFile;
+import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.zip.CRC32;
@@ -72,11 +73,13 @@ public final class Worker {
             line("BAD 확인하다가 오류가 났어요. " + error);
         }
         try {
+            writable(new File(args[1]));
             save(new File(args[1], "kttv/report.txt"), lines.toString().getBytes("UTF-8"));
             sync();     // 바로 USB를 빼도 남아 있게 한다
         } catch (Throwable error) {
             line("BAD USB에 결과를 저장하지 못했어요. " + error);
         }
+        if (remounted && !end.equals("armed")) mount("ro", new File(args[1]));
         line("END " + end);
         if (end.equals("armed") || end.equals("reboot")) reboot();
     }
@@ -107,8 +110,11 @@ public final class Worker {
         String spiEnv = sha256(Arrays.copyOfRange(spi, 0x100000, 0x100000 + ENV));
         must(sha256(Arrays.copyOf(spi, Facts.FASTBOOT_BYTES)).equals(Facts.FASTBOOT), "부트로더", "부트로더 버전이 달라요.");
         byte[] copy = Arrays.copyOfRange(spi, 0x200000, 0x200000 + HEAD);
-        must(sha256(copy).equals(Facts.P1_HEAD), "정품 부팅 설정 사본", blank(copy)
-            ? "부트로더 쪽에 정품 부팅 설정 사본이 없어요. 비어 있어요." : "부트로더 쪽의 정품 부팅 설정 사본이 확인된 것과 달라요.");
+        boolean known = sha256(copy).equals(Facts.P1_HEAD);
+        String signed = known ? null : unsigned(spi, copy, p2);
+        must(signed == null, "정품 부팅 설정 사본" + (known ? "" : " (확인된 것과 다르지만 서명이 맞아요. " + describe(copy) + ")"),
+            blank(copy) ? "부트로더 쪽에 정품 부팅 설정 사본이 없어요. 비어 있어요."
+                : "부트로더 쪽의 정품 부팅 설정 사본을 쓸 수 없어요. " + signed + " " + describe(copy));
         must(spiEnv.equals(Facts.ENV_STOCK) || spiEnv.equals(Facts.ENV_OURS), "지금 쓰는 부팅 설정", "지금 쓰는 부팅 설정이 예상과 달라요.");
 
         // ---- USB ----
@@ -124,10 +130,9 @@ public final class Worker {
             must(have >= need + USB_SPARE, "USB의 남은 공간",
                 "USB의 남은 공간이 부족해요. 순정 백업에 " + (need >> 20) + " MB가 필요해요. 16 GB 이상의 USB를 쓰세요.");
         }
-        if (!good) {
-            diagnose(new File(kttv, "diag/" + id), spi, cmdline, firmware);
-            return "bad";
-        }
+        if (!writable(usb)) throw new Stop("USB에 쓸 수 없어요. 쓰기 잠금을 확인하세요.");
+        if (!good || !known) diagnose(new File(kttv, "diag/" + id), spi, cmdline, firmware);
+        if (!good) return "bad";
         backup.mkdirs();
         File spiCopy = new File(backup, "spi-nor.bin");
         if (!spiCopy.isFile() && spiEnv.equals(Facts.ENV_STOCK)) save(spiCopy, spi);
@@ -231,6 +236,77 @@ public final class Worker {
             throw new Stop("부트로더를 읽지 못했어요. " + (reply == null ? "" : new String(reply[0], "UTF-8").split("\n")[0]));
         }
         return reply[1];
+    }
+
+    /**
+     * 부트로더와 같은 방법으로 환경변수의 서명을 확인한다. 맞으면 null, 아니면 이유.
+     * 공개키는 부트로더 맨 앞 256바이트(e=3)다. 서명 블록은 0x10000에 있고 해시가 0x50, 서명이 0x74에 있다. 배경: docs/steps/11, 39
+     * 서명 블록의 나머지는 이미 정품으로 확인한 이 기기의 p2 것과 같아야 한다. 0x174~0x383에는 서명한 파일의 이름과
+     * 검사값이 있어 정품끼리도 다르다(p1과 p2).
+     */
+    private static String unsigned(byte[] spi, byte[] copy, byte[] p2) throws Exception {
+        CRC32 crc = new CRC32();
+        crc.update(copy, 4, ENV - 4);
+        long stored = 0;
+        for (int i = 3; i >= 0; i--) stored = stored << 8 | copy[i] & 255;
+        if (crc.getValue() != stored) return "내용이 깨졌어요.";
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(Arrays.copyOf(copy, ENV));
+        if (!Arrays.equals(hash, Arrays.copyOfRange(copy, ENV + 0x50, ENV + 0x70))) return "해시가 달라요.";
+        BigInteger key = new BigInteger(1, Arrays.copyOf(spi, 256));
+        byte[] opened = new BigInteger(1, Arrays.copyOfRange(copy, ENV + 0x74, ENV + 0x174)).modPow(BigInteger.valueOf(3), key).toByteArray();
+        byte[] want = new byte[255];        // 앞의 00은 BigInteger가 떼고 준다
+        Arrays.fill(want, (byte) 0xff);
+        want[0] = 1;
+        want[203] = 0;
+        byte[] kind = {0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20};
+        System.arraycopy(kind, 0, want, 204, kind.length);
+        System.arraycopy(hash, 0, want, 223, 32);
+        if (!Arrays.equals(opened, want)) return "서명이 맞지 않아요.";
+        for (int i = 0; i < ENV; i++) {
+            boolean own = i >= 0x50 && i < 0x70 || i >= 0x74 && i < 0x384;
+            if (!own && copy[ENV + i] != p2[ENV + i]) return String.format("서명 정보의 형식이 달라요 (%x).", i);
+        }
+        return null;
+    }
+
+    /** 환경변수 앞부분에서 슬롯 번호를 찾고 해시 앞자리를 붙인다. 화면 사진만으로도 무엇인지 알 수 있게 한다. */
+    private static String describe(byte[] copy) throws Exception {
+        String slot = "?";
+        for (String entry : new String(copy, 4, ENV - 4, "ISO-8859-1").split("\0")) {
+            if (entry.startsWith("bootid=") && entry.length() < 12) slot = entry.substring(7);
+        }
+        return "슬롯 " + slot + ", " + sha256(copy).substring(0, 12);
+    }
+
+    /** 순정은 USB를 읽기 전용으로 마운트한다(docs/steps/03). 쓰기로 바꾸고, 끝나면 되돌린다. */
+    private static boolean remounted;
+
+    private static boolean writable(File usb) throws Exception {
+        if (probe(usb)) return true;
+        mount("rw", usb);
+        remounted = true;
+        return probe(usb);
+    }
+
+    private static boolean probe(File usb) {
+        File test = new File(usb, "kttv/write.tmp");
+        try {
+            new FileOutputStream(test).close();
+            return true;
+        } catch (Throwable error) {
+            return false;
+        } finally {
+            test.delete();
+        }
+    }
+
+    private static void mount(String how, File usb) {
+        if (SPI_FILE != null) return;
+        try {
+            sync();
+            String path = usb.getCanonicalPath();
+            new ProcessBuilder("/system/bin/mount", "-o", "remount," + how, path).start().waitFor();
+        } catch (Throwable ignored) { }
     }
 
     private static boolean blank(byte[] data) {
