@@ -107,6 +107,11 @@ public class AFactoryModeMainActivity extends Activity {
                 String result;
                 try {
                     result = perform(mode, mine);
+                    // 부트로더 읽기는 가끔 실패한다. 아직 아무것도 쓰기 전이라 다시 해도 된다.
+                    for (int again = 0; again < 2 && mine == stage && result.equals("bad") && unread; again++) {
+                        Thread.sleep(5000);
+                        result = perform(mode, mine);
+                    }
                 } catch (Throwable error) {
                     show("BAD 작업을 시작하지 못했어요. " + error);
                     result = "bad";
@@ -120,7 +125,10 @@ public class AFactoryModeMainActivity extends Activity {
         }).start();
     }
 
+    private volatile boolean unread;
+
     private String perform(String mode, int mine) throws Exception {
+        unread = false;
         File usb = null;
         for (String candidate : new String[] {"/mnt/usb1", "/mnt/sda/sda1", "/mnt/usb2", "/mnt/sdb/sdb1"}) {
             if (new File(candidate, "kttv/manifest.txt").isFile()) {
@@ -147,6 +155,7 @@ public class AFactoryModeMainActivity extends Activity {
             text = read(output);
             show(text);
             int end = text.lastIndexOf("END ");
+            unread = text.contains("BAD " + Worker.UNREAD);
             if (end >= 0 && text.endsWith("\n")) return text.substring(end + 4).trim();
             if (tick == 60 && text.isEmpty()) {
                 show("BAD 30초 동안 시작되지 않았어요.");

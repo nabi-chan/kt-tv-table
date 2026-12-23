@@ -7,6 +7,7 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.RandomAccessFile;
 import java.math.BigInteger;
+import java.nio.channels.FileLock;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.zip.CRC32;
@@ -66,7 +67,10 @@ public final class Worker {
             String mode = args[0];
             File usb = new File(args[1]);
             if (mode.equals("reboot")) end = "reboot";
-            else end = run(mode.equals("arm"), usb, args[2]);
+            else {
+                alone();
+                end = run(mode.equals("arm"), usb, args[2]);
+            }
         } catch (Stop stop) {
             line("BAD " + stop.getMessage());
         } catch (Throwable error) {
@@ -230,11 +234,32 @@ public final class Worker {
         return sha256(mac.toLowerCase(java.util.Locale.US).getBytes("US-ASCII")).substring(0, 12);
     }
 
+    /** 앱이 이 글을 보고 다시 해 본다. 읽기는 쓰기보다 먼저라서 다시 해도 된다. */
+    static final String UNREAD = "부트로더를 읽지 못했어요.";
+    private static FileLock lock;
+
+    /**
+     * 한 번에 하나만 돈다. USB를 다시 꽂으면 순정이 앱을 또 띄우는데, 앞의 root 프로세스는 앱과 함께 끝나지 않는다.
+     * 둘이 같이 SPI 제어기를 쓰면 읽기가 실패한다. 잠금은 프로세스가 끝나면 저절로 풀린다.
+     */
+    private static void alone() throws Exception {
+        RandomAccessFile file = new RandomAccessFile(new File(output.getParentFile(), "worker.lock"), "rw");
+        for (int tick = 0; tick < 1200; tick++) {
+            lock = file.getChannel().tryLock();
+            if (lock != null) return;
+            if (tick == 0) line("RUN 앞에서 하던 확인이 끝나기를 기다리고 있어요");
+            Thread.sleep(500);
+        }
+        throw new Stop("앞에서 하던 확인이 끝나지 않았어요. 전원을 껐다 켠 뒤 다시 해 보세요.");
+    }
+
     private static byte[] spi(String library) throws Exception {
         if (SPI_FILE != null) return read(SPI_FILE, 0, 4 << 20);
         byte[][] reply = SpiBackupProbe.run(library);
         if (reply == null || reply[1].length != 4 << 20) {
-            throw new Stop("부트로더를 읽지 못했어요. " + (reply == null ? "" : new String(reply[0], "UTF-8").split("\n")[0]));
+            String why = "";
+            if (reply != null) for (String row : new String(reply[0], "UTF-8").split("\n")) if (row.startsWith("reason=")) why = row.substring(7);
+            throw new Stop(UNREAD + " (" + why + ")");
         }
         return reply[1];
     }

@@ -28,8 +28,8 @@ def patch(path, offset, data):
         stream.write(data)
 
 
-def run(box, mode):
-    out = box / 'out.txt'
+def run(box, mode, name='out.txt'):
+    out = box / name
     out.write_text('')
     subprocess.run(['java', '-Dkttv.test.part=%s/p' % box, '-Dkttv.test.cmdline=%s/cmdline' % box,
                     '-Dkttv.test.spi=%s/spi' % box, '-Dkttv.test.firmware=' + (box / 'firmware').read_text(), '-cp', str(classes),
@@ -143,7 +143,18 @@ CASES = [
     ('usb-corrupt', 'arm', 'bad', lambda b: patch(b / 'usb/kttvboot.img', 5 * MIB, b'xxxx')),
     ('small', 'arm', 'bad', lambda b: (b / 'p22').write_bytes(bytes(MIB))),
 ]
+def together():
+    """같은 앱 폴더에서 둘이 같이 뜨면 하나가 기다렸다가 끝난다."""
+    box = work / 'ready'
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        texts = [job.result() for job in [pool.submit(run, box, 'check', name) for name in ('a.txt', 'b.txt')]]
+    assert all(t.endswith('END ready\n') for t in texts), texts
+    assert sum('기다리고 있어요' in t for t in texts) == 1, texts
+
+
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     for job in [pool.submit(case, *row) for row in CASES]:
         print('통과', job.result())
+together()
+print('통과 together')
 print('모두 통과:', len(CASES))
