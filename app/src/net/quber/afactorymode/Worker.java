@@ -110,9 +110,8 @@ public final class Worker {
         String spiEnv = sha256(Arrays.copyOfRange(spi, 0x100000, 0x100000 + ENV));
         must(sha256(Arrays.copyOf(spi, Facts.FASTBOOT_BYTES)).equals(Facts.FASTBOOT), "부트로더", "부트로더 버전이 달라요.");
         byte[] copy = Arrays.copyOfRange(spi, 0x200000, 0x200000 + HEAD);
-        boolean known = sha256(copy).equals(Facts.P1_HEAD);
-        String signed = known ? null : unsigned(spi, copy, p2);
-        must(signed == null, "정품 부팅 설정 사본" + (known ? "" : " (확인된 것과 다르지만 서명이 맞아요. " + describe(copy) + ")"),
+        String signed = sha256(copy).equals(Facts.P1_HEAD) ? null : unsigned(spi, copy, p2);
+        must(signed == null, "정품 부팅 설정 사본",
             blank(copy) ? "부트로더 쪽에 정품 부팅 설정 사본이 없어요. 비어 있어요."
                 : "부트로더 쪽의 정품 부팅 설정 사본을 쓸 수 없어요. " + signed + " " + describe(copy));
         must(spiEnv.equals(Facts.ENV_STOCK) || spiEnv.equals(Facts.ENV_OURS), "지금 쓰는 부팅 설정", "지금 쓰는 부팅 설정이 예상과 달라요.");
@@ -131,8 +130,10 @@ public final class Worker {
                 "USB의 남은 공간이 부족해요. 순정 백업에 " + (need >> 20) + " MB가 필요해요. 16 GB 이상의 USB를 쓰세요.");
         }
         if (!writable(usb)) throw new Stop("USB에 쓸 수 없어요. 쓰기 잠금을 확인하세요.");
-        if (!good || !known) diagnose(new File(kttv, "diag/" + id), spi, cmdline, firmware);
-        if (!good) return "bad";
+        if (!good) {
+            diagnose(new File(kttv, "diag/" + id), spi, cmdline, firmware);
+            return "bad";
+        }
         backup.mkdirs();
         File spiCopy = new File(backup, "spi-nor.bin");
         if (!spiCopy.isFile() && spiEnv.equals(Facts.ENV_STOCK)) save(spiCopy, spi);
