@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # USB 설치 프로그램과 정적 mke2fs를 만든다. arm64 Linux(kttv-arm64)에서 실행한다.
 # 사용법: build.sh <결과 폴더>
-# 그다음 tools/kernel/build.sh installer가 결과를 커널에 넣는다 (INSTALLER_OUT=<결과 폴더>).
+# 그다음 kt-table-tv 저장소의 tools/kernel/build.sh installer가 결과를 커널에 넣는다 (INSTALLER_OUT=<결과 폴더>).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:?결과 폴더}"

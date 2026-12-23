@@ -46,7 +46,7 @@ irm <릴리스 자산 주소>/KttvUsb.ps1 | iex             # Windows (PowerShel
 export-tools/pack.py --base https://github.com/<계정>/<저장소>/releases/download/<태그> <배포용 USB 폴더> <출력 폴더>
 ```
 
-배포용 USB 폴더를 만드는 법과 같이 올려야 하는 소스·라이선스는 [tools/usb-installer](../tools/usb-installer/README.md#배포용)에 있다. 출력 폴더의 파일을 모두 그 태그의 릴리스에 올린다. 누구나 받을 수 있는 저장소여야 한다.
+배포용 USB 폴더를 만드는 법과 같이 올려야 하는 소스·라이선스는 [위 폴더의 README](../README.md#배포용)에 있다. 출력 폴더의 파일을 모두 그 태그의 릴리스에 올린다. 누구나 받을 수 있는 저장소여야 한다.
 
 올리지 않고 보려면 `--base file://<출력 폴더>`로 묶고 `sh <출력 폴더>/KttvUsb.sh`를 실행한다.
 
