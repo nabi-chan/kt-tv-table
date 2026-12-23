@@ -8,7 +8,7 @@ set -euo pipefail
 IMAGE=$1 W=$2 EMMC=$3 USBDIR=$4; shift 4
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAST=tap:1380,895                         # 확인 화면의 오른쪽 버튼
-STOCK_INSTALL=tap:320,895 STOCK_BACKUP=tap:740,895
+STOCK_INSTALL=tap:400,895 STOCK_MIDDLE=tap:960,895      # 가운데는 백업이 없으면 백업, 있으면 복원
 OURS_UPDATE=tap:320,895 OURS_FRESH=tap:740,895 OURS_RESTORE=tap:1160,895
 box() { rm -rf "${W:?}/$1"; mkdir -p "$W/$1"; cp --reflink=auto "$W/$2" "$W/$1/disk.img"; cp --reflink=auto "$W/$3" "$W/$1/usb.img"; }
 qemu() { local n=$1; shift; python3 -u "$HERE/qemu.py" "$IMAGE" "$W/$n/disk.img" "$W/$n/usb.img" "$W/$n" "$@" || exit 1; }
@@ -23,11 +23,11 @@ run() {
       qemu $1 wait:"page: 기가지니" shot:menu $STOCK_INSTALL wait:"page: LineageOS" shot:confirm $LAST \
         wait:"step: 순정 시스템을" sleep:3 shot:backup wait:"backup complete" wait:"p8 <-" wait:"page: 설치가 끝났어요" shot:done unplug reboot
       installed $1; cp --reflink=auto "$W/$1/disk.img" "$W/disk1.img"; cp --reflink=auto "$W/$1/usb.img" "$W/usb1.img" ;;
-    backup)       # 백업만. 도중에 전원이 나갔다가 이어서. 기기는 그대로고, 다음에 켜면 설치만 고를 수 있다
+    backup)       # 백업만. 도중에 전원이 나갔다가 이어서. 기기는 그대로고, 다음에 켜면 같은 자리가 복원이 된다
       box $1 disk0.img usb0.img
-      qemu $1 wait:"page: 기가지니" $STOCK_BACKUP wait:"page: 순정 시스템을 백업할까요" shot:confirm $LAST wait:"step: 순정 시스템을" sleep:15 shot:work kill
+      qemu $1 wait:"page: 기가지니" $STOCK_MIDDLE wait:"page: 순정 시스템을 백업할까요" shot:confirm $LAST wait:"step: 순정 시스템을" sleep:15 shot:work kill
       qemu $1 wait:"resume backup" wait:"backup complete" wait:"page: 백업이 끝났어요" shot:done unplug reboot; same $1 disk0.img
-      qemu $1 wait:"page: 기가지니" sleep:1 shot:menu $STOCK_BACKUP sleep:2 key:up sleep:1 key:ret wait:"page: 바꾼 것이" unplug reboot; same $1 disk0.img ;;
+      qemu $1 wait:"page: 기가지니" sleep:1 shot:menu $STOCK_MIDDLE wait:"page: 순정으로 되돌릴까요" tap:540,895 wait:"page: 기가지니" key:up sleep:1 key:ret wait:"page: 바꾼 것이" unplug reboot; same $1 disk0.img ;;
     cancel)       # 메뉴만 보고 끝낸다. 터치 대신 키로 고른다
       box $1 disk0.img usb0.img
       qemu $1 wait:"page: 기가지니" key:up sleep:1 shot:focus key:ret wait:"page: 바꾼 것이" unplug reboot
