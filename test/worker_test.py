@@ -10,6 +10,7 @@ import hashlib
 import pathlib
 import subprocess
 import sys
+import zlib
 
 classes, emmc, spi, usb, work = map(pathlib.Path, sys.argv[1:6])
 MIB = 1 << 20
@@ -87,6 +88,19 @@ def middle(box):
     patch(box / 'p10', 0, bytes(64))
 
 
+def slot2(box):
+    patch(box / 'spi', 0x200000, (emmc / 'mmcblk0p2.img').read_bytes()[:0x20000])
+
+
+def forged(box):
+    """내용을 바꾸고 CRC와 해시는 맞췄지만 서명은 옛것"""
+    data = bytearray((emmc / 'mmcblk0p2.img').read_bytes()[:0x20000])
+    data[4:0x10000] = data[4:0x10000].replace(b'bootdelay=0', b'bootdelay=9')
+    data[:4] = zlib.crc32(data[4:0x10000]).to_bytes(4, 'little')
+    data[0x10050:0x10070] = hashlib.sha256(data[:0x10000]).digest()
+    patch(box / 'spi', 0x200000, bytes(data))
+
+
 def diagnosed(box, text, words):
     """막힌 이유와 원인을 볼 자료가 USB에 남아야 한다."""
     assert words in text and '저장하지 못했어요' not in text, text
@@ -112,8 +126,13 @@ CASES = [
     ('p13', 'arm', 'bad', lambda b: patch(b / 'p13', 4000000, b'x')),
     ('p18', 'arm', 'bad', lambda b: patch(b / 'p18', 9000000, b'x')),
     ('misc', 'arm', 'bad', lambda b: patch(b / 'p10', 0, b'boot-recovery')),
-    ('spi-copy', 'check', 'bad', lambda b: patch(b / 'spi', 0x200010, b'x'), False, lambda b, t: diagnosed(b, t, '달라요')),
+    ('spi-copy', 'check', 'bad', lambda b: patch(b / 'spi', 0x200010, b'x'), False, lambda b, t: diagnosed(b, t, '내용이 깨졌어요')),
     ('spi-empty', 'check', 'bad', lambda b: patch(b / 'spi', 0x200000, b'\xff' * 0x20000), False, lambda b, t: diagnosed(b, t, '비어 있어요')),
+    # 두 번째 기기처럼 사본이 다른 슬롯의 정품이면 서명으로 통과한다
+    ('spi-slot2', 'check', 'ready', slot2, False, lambda b, t: diagnosed(b, t, '슬롯 2')),
+    ('spi-slot2-arm', 'arm', 'armed', slot2, True, armed),
+    ('spi-forged', 'arm', 'bad', forged, False, lambda b, t: diagnosed(b, t, '서명이 맞지 않아요')),
+    ('spi-key', 'arm', 'bad', lambda b: (slot2(b), patch(b / 'spi', 0x40, b'x'))),
     ('fastboot', 'arm', 'bad', lambda b: patch(b / 'spi', 0x7000, b'x')),
     ('usb-missing', 'arm', 'bad', lambda b: (b / 'usb/kttv/system.img').unlink()),
     ('usb-corrupt', 'arm', 'bad', lambda b: patch(b / 'usb/kttvboot.img', 5 * MIB, b'xxxx')),
