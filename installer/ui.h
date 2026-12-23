@@ -429,32 +429,46 @@ static int ask(struct button *b, int n)
 	return n;
 }
 
-static double bar_last;
+static double bar_last, bar_start, bar_time, bar_rate;
+static uint64_t bar_done;
 static void step(const char *what)
 {
 	rect(0, 420, UI_W, 300, C_BG);
 	text(140, 440, 40, C_TEXT, what);
-	bar_last = 0;
+	bar_last = bar_rate = 0;
+	bar_start = bar_time = now();
+	bar_done = 0;
 	flush();
 	say("step: %s", what);
 }
 
 static void progress(uint64_t done, uint64_t total)
 {
-	char num[64];
-	int w;
+	double t = now(), dt = t - bar_time;
+	char num[96];
+	int w, n;
 
-	if (now() - bar_last < 0.2 && done < total)
+	if (t - bar_last < 0.2 && done < total)
 		return;
-	bar_last = now();
+	bar_last = t;
+	/* 속도는 최근 몇 초의 평균이다. 한 번에 부르는 양과 간격이 달라도 튀지 않게 걸린 시간만큼 섞는다. */
+	if (dt >= 0.2) {
+		double rate = (done - bar_done) / 1048576.0 / dt;
+
+		bar_rate = bar_rate ? bar_rate + (rate - bar_rate) * dt / (dt + 3) : rate;
+		bar_time = t;
+		bar_done = done;
+	}
 	if (!total)
 		total = 1;
 	w = (int)((UI_W - 280) * (double)done / total);
 	rect(140, 530, UI_W - 280, 28, C_PANEL);
 	rect(140, 530, w, 28, C_ACCENT);
-	rect(140, 590, 900, 60, C_BG);
-	snprintf(num, sizeof(num), "%d%%   %llu / %llu MB", (int)(done * 100 / total),
+	rect(140, 590, UI_W - 280, 60, C_BG);
+	n = snprintf(num, sizeof(num), "%d%%   %llu / %llu MB", (int)(done * 100 / total),
 		 (unsigned long long)(done >> 20), (unsigned long long)(total >> 20));
+	if (t - bar_start >= 1)
+		snprintf(num + n, sizeof(num) - n, bar_rate < 10 ? "   %.1f MB/s" : "   %.0f MB/s", bar_rate);
 	text(140, 590, 40, C_DIM, num);
 	flush();
 }
