@@ -2,6 +2,7 @@
 """USB 만들기 시험 (macOS). 진짜 USB 대신 16 GB 가상 디스크(hdiutil sparse)를 쓴다. 꽂힌 USB는 건드리지 않는다.
 
 사용법: <실행기가 받은 python3> test/make_test.py
+  KTTV_TEST_USB=<배포용 USB 폴더> KTTV_TEST_GAPPS=<MindTheGapps ZIP>을 주면 진짜 이미지에 GApps를 넣어 만드는 시험도 한다 (약 1분)
 """
 import hashlib
 import http.server
@@ -202,6 +203,23 @@ class MakeTest(unittest.TestCase):
         finally:
             disks.reopen = real
         self.assertIn(('system.img', 1000), Server.asked)
+
+    @unittest.skipUnless(os.environ.get('KTTV_TEST_USB') and os.environ.get('KTTV_TEST_GAPPS'), '진짜 이미지 없음')
+    def test_real_gapps(self):
+        folder = pathlib.Path(os.environ['KTTV_TEST_USB'])
+        contents = {path: (folder / path).read_bytes() for path in core.PATHS}
+        Server.files = {pathlib.Path(path).name: data for path, data in contents.items()}
+        Server.files['release.json'] = json.dumps({'version': 'gapps', 'files': [
+            {'path': path, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for path, data in contents.items()]}).encode()
+        self.log = []
+        found = core.addons.load_gapps(os.environ['KTTV_TEST_GAPPS'])
+        self.assertTrue(core.make(self.disk(), 'erase', core.load_release(), lambda *row: self.log.append(row), found))
+        self.assertTrue(all(row[1] is None or 0 <= row[1] <= 1 for row in self.log))
+        root = self.check({path: data for path, data in contents.items() if path not in ('kttv/system.img', 'kttv/manifest.txt')})
+        system = root / 'kttv/system.img'
+        self.assertTrue(core.addons.present(system))
+        self.assertIn('%s %d system.img' % (core.digest(system), system.stat().st_size), (root / 'kttv/manifest.txt').read_text().splitlines())
+        self.assertFalse(list((root / 'kttv').glob('._*')))
 
     def test_filter(self):
         usb = {'BusProtocol': 'USB', 'Internal': False, 'RemovableMedia': True, 'WritableMedia': True, 'WholeDisk': True}

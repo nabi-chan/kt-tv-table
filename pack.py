@@ -16,6 +16,7 @@ import json
 import pathlib
 import re
 import shutil
+import sys
 import zipapp
 import tempfile
 
@@ -66,6 +67,11 @@ def main():
             stream.seek(BL31_AT)
             if stream.read(BL31_LEN) != bytes(BL31_LEN):
                 raise SystemExit('배포용이 아니다. 제조사 BL31이 들어 있다: %s' % name)
+
+    sys.path.insert(0, str(HERE))
+    from kttv_usb import addons
+    if addons.present(args.usb / 'kttv/system.img'):
+        raise SystemExit('배포용이 아니다. system.img에 GApps나 Widevine이 들어 있다')
 
     args.out.mkdir(parents=True, exist_ok=True)
     files = []

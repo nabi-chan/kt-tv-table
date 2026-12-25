@@ -5,11 +5,15 @@ import sys
 import threading
 import tkinter as tk
 import traceback
-from tkinter import ttk
+from pathlib import Path
+from tkinter import filedialog, ttk
 
-from . import core, disks
+from . import addons, core, disks
 
 WIDTH = 520
+# 배포할 수 없어서 들어 있지 않은 것. 사용자가 직접 받은 파일을 고르면 같이 넣는다: 이름, 설명, 파일 종류, 읽는 함수
+EXTRAS = (('MindTheGapps', 'Google Play 등 Google 앱. 17.0.0-arm64-ATV minimal ZIP', '*.zip', addons.load_gapps),
+          ('Widevine', '보호된 영상 재생(L3). com.google.android.widevine.nonupdatable.apex', '*.apex', addons.load_widevine))
 NEXT = ('1. 테이블TV에 USB 메모리를 꽂으세요.\n'
         '2. 순정이면 켜진 채로 꽂고, LineageOS가 깔려 있으면 꽂은 뒤 전원을 껐다 켜세요.\n'
         '3. 테이블TV 화면의 안내를 따르세요.')
@@ -23,7 +27,7 @@ class App:
     def __init__(self, root):
         self.root, self.events = root, queue.Queue()
         self.release, self.disks, self.busy, self.made = None, [], False, False
-        self.scanning = False
+        self.scanning, self.extras = False, {}      # 고른 파일: {이름: (파일 이름, 넣을 것)}
         self.pick = tk.StringVar()
         root.title('테이블TV 설치 USB 만들기')
         root.resizable(False, False)
@@ -122,8 +126,40 @@ class App:
         self.rows = ttk.Frame(self.body)
         self.rows.grid(sticky='ew', pady=(12, 0))
         ttk.Label(self.rows, text='USB 메모리를 찾고 있어요').grid(sticky='w')
+        extras = ttk.Frame(self.body)
+        extras.grid(sticky='ew', pady=(20, 0))
+        extras.columnconfigure(0, weight=1)
+        ttk.Label(extras, text='같이 설치할 파일 (선택)').grid(sticky='w', columnspan=2)
+        for row, (name, about, pattern, load) in enumerate(EXTRAS, 1):
+            chosen = self.extras.get(name)
+            words = '%s: %s' % (name, chosen[0] if chosen else about)
+            ttk.Label(extras, text=words, wraplength=WIDTH - 120, justify='left').grid(row=row, column=0, sticky='w', pady=(8, 0))
+            command = (lambda name=name: self.drop_extra(name)) if chosen else (lambda row=row: self.pick_extra(*EXTRAS[row - 1]))
+            ttk.Button(extras, text='빼기' if chosen else '파일 고르기', command=command).grid(row=row, column=1, sticky='e', pady=(8, 0))
         self.go, = self.buttons(('USB 만들기', self.confirm))
         self.refresh_button()
+
+    def drop_extra(self, name):
+        self.extras.pop(name, None)
+        self.show_list()
+
+    def pick_extra(self, name, about, pattern, load):
+        path = filedialog.askopenfilename(parent=self.root, title='%s 파일 고르기' % name, filetypes=[(name, pattern)])
+        if not path:
+            return
+        self.clear('check')
+        self.text('%s 파일을 확인하고 있어요' % name)
+        bar = ttk.Progressbar(self.body, mode='indeterminate', length=WIDTH)
+        bar.grid(sticky='ew', pady=(12, 8))
+        bar.start(20)
+
+        def done(found, error):
+            if error:
+                self.show_message('이 파일은 넣을 수 없어요', error, '돌아가기', self.show_list)
+                return
+            self.extras[name] = (Path(path).name, found)
+            self.show_list()
+        self.work(lambda: load(path), done)
 
     def fill_list(self):
         for child in self.rows.winfo_children():
@@ -164,6 +200,10 @@ class App:
         else:
             title, action = '설치 파일만 바꿀게요', '파일 바꾸기'
             detail = '%s에 테이블TV의 순정 백업이 있어요. 백업은 그대로 두고 설치 파일만 버전 %s로 바꿔요.' % (name, self.release['version'])
+        if self.extras:
+            detail += '\n같이 설치: %s' % ', '.join(name for name, *_ in EXTRAS if name in self.extras)
+        else:
+            detail += '\n같이 설치할 파일은 고르지 않았어요. Google 앱과 Widevine 없이 설치돼요.'
         ttk.Label(self.body, text=title, font=('TkDefaultFont', 14, 'bold'), wraplength=WIDTH).grid(sticky='w')
         self.text(detail, pady=(8, 0))
         cancel, _ = self.buttons(('취소', self.show_list), (action, lambda: self.start(disk, task)))
@@ -186,7 +226,8 @@ class App:
         self.awake = None
         if sys.platform == 'darwin':
             self.awake = subprocess.Popen(['/usr/bin/caffeinate', '-i'])
-        self.work(lambda: core.make(disk, task, self.release, report), self.finish)
+        additions = [item for _, found in self.extras.values() for item in found]
+        self.work(lambda: core.make(disk, task, self.release, report, additions), self.finish)
 
     def progress(self, label, value):
         if self.screen != 'work':
