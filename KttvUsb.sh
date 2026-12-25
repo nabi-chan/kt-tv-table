@@ -1,7 +1,7 @@
 #!/bin/sh
 # 테이블TV 설치 USB 만들기 실행기 (macOS).
 #
-#   curl -fsSL @BASE@/KttvUsb.sh | sh
+#   curl -fsSL @LATEST@/KttvUsb.sh | sh
 #
 # 1. 고정한 Python(약 30 MB)과 앱(kttv-usb.pyz)을 OS 임시 폴더의 kttv-usb/에 받는다(SHA-256 확인).
 # 2. 창을 띄우고 끝난다. 창의 출력은 그 폴더의 gui.log에 남는다. 설치 파일은 창에서 받는다.
@@ -50,7 +50,7 @@ main() {
     [ -f "$APP" ] && [ "$(sha256_of "$APP")" = "$APP_SHA" ] || fetch "$BASE/kttv-usb.pyz" "$APP" "$APP_SHA" "앱"
 
     if [ "${KTTV_USB_NO_GUI:-}" = 1 ]; then echo "준비했어요. 창은 띄우지 않아요."; exit 0; fi
-    export KTTV_USB_BASE="$BASE" KTTV_USB_TEMP="$TEMP_ROOT"
+    export KTTV_USB_TEMP="$TEMP_ROOT"      # KTTV_USB_BASE는 준 사람이 있을 때만 앱에 전해진다. 없으면 앱이 최신 릴리스를 찾는다
     nohup "$PY_HOME/bin/python3" "$APP" >"$TEMP_ROOT/gui.log" 2>&1 </dev/null &
     echo "창을 띄웠어요. 이 터미널은 닫아도 돼요. (기록: $TEMP_ROOT/gui.log)"
 }
