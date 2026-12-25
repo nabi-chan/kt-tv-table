@@ -27,13 +27,15 @@ KT 기가지니 테이블TV(`CT1105_BW`)에 USB 메모리 하나로 LineageOS를
 | 업데이트 | 실제 기기에서 확인 |
 | 릴리스 1.0.0의 시스템 이미지(Wi-Fi, 블루투스 포함) | 실제 기기에서 확인하지 않음 |
 | 순정 복원 | QEMU에서만 확인 |
+| Google 앱과 Widevine 함께 설치 | 이미지 검증만 수행. 실제 기기에서는 확인하지 않음 |
 | USB 만들기 프로그램(macOS) | 가상 디스크로 확인 |
 | USB 만들기 프로그램(Windows) | 모의 시험만 수행. 실제 Windows에서는 확인하지 않음 |
 
 ### 릴리스 1.0.0
 
-- Google Play 스토어를 포함한 Google 앱과 Widevine은 포함되어 있지 않습니다.
-- GPU 오류로 화면이 멈추는 문제의 수정 사항이 시스템 커널에 반영되어 있지 않습니다. 이 경우 전원을 다시 연결해야 합니다.
+- Google 앱과 Widevine은 포함되어 있지 않습니다. 직접 준비한 파일을 [함께 설치](#google-앱과-widevine-함께-설치하기-선택)할 수 있습니다.
+- 일부 앱에서 미디어를 처리할 때 앱이 멈추거나 종료되는 문제의 수정 사항이 포함되어 있습니다.
+- GPU가 버스 오류로 멈추면 칩을 초기화하여 복구를 시도합니다. 실제 오류 상황에서 복구되는지는 확인하지 않았습니다.
 
 ## 사용 방법
 
@@ -54,6 +56,20 @@ irm https://github.com/nabi-chan/kt-tv-table/releases/latest/download/KttvUsb.ps
 프로그램은 항상 최신 릴리스의 설치 파일을 사용합니다. USB 메모리를 선택하면 설치 파일(약 1.2 GB)을 내려받아 포맷, 복사, 검증을 차례로 진행합니다. **USB 메모리의 기존 내용은 삭제됩니다.** 단, 순정 백업이 들어 있는 USB는 포맷하지 않고 설치 파일만 교체합니다.
 
 `make_usb.py`로 만든 폴더를 직접 복사할 수도 있습니다. 이 경우 USB 메모리를 MBR 방식으로 초기화하고 첫 번째 파티션을 FAT32로 포맷한 뒤, 폴더의 내용을 최상위에 복사하십시오.
+
+#### Google 앱과 Widevine 함께 설치하기 (선택)
+
+이 저장소와 릴리스는 Google 앱과 Widevine을 제공하지 않습니다. 직접 준비한 파일을 USB 만들기 프로그램에서 선택하면 시스템 이미지에 추가합니다.
+
+| 항목 | 필요한 파일 |
+|---|---|
+| Google 앱 | [MindTheGapps](https://github.com/MindTheGapps/17.0.0-arm64-ATV/releases)의 `17.0.0-arm64-ATV` **minimal** ZIP. `full`과 `gtv`는 지원하지 않습니다 |
+| Widevine(L3) | `com.google.android.widevine.nonupdatable.apex`, SHA-256 `d5f36c0da3d5af782cd580227110b007fd21c3b3c25448af3e67c8652b60d82a` |
+
+- 이미 LineageOS를 설치한 기기에는 파일을 선택하여 만든 USB로 **업데이트**하면 추가됩니다. 앱과 데이터는 유지됩니다.
+- 이후 버전으로 업데이트할 때에도 파일을 다시 선택해야 합니다. 선택하지 않으면 해당 구성 요소가 제거됩니다.
+- Google 설정 마법사는 설치하지 않으며, LineageOS의 설정 마법사를 사용합니다.
+- 이렇게 만든 USB 메모리와 이미지는 타인에게 배포하지 마십시오.
 
 ### 2. 기기에 설치하기
 
@@ -154,6 +170,7 @@ python3 pack.py --tag <버전> <배포용 USB 폴더> <출력 폴더>
 | 파일 | 실행 환경 | 내용 |
 |---|---|---|
 | `test/make_test.py` | macOS | 가상 디스크로 USB 만들기의 전체 과정을 검증합니다 |
+| `test/addons_test.py` | Linux(root) | Google 앱과 Widevine을 추가한 이미지를 마운트하여 원본과 비교합니다 |
 | `test/windows_test.py` | PowerShell | 모의 디스크 명령으로 Windows용 스크립트를 검증합니다 |
 | `test/worker_test.py` | macOS | 순정 백업 사본으로 확인 앱의 검사와 쓰기를 검증합니다 |
 | `test/spi_test.c` | macOS | 모의 제어기로 SPI 읽기를 검증합니다 |

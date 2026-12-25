@@ -11,7 +11,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from . import disks
+from . import addons, disks
 from .disks import DiskError
 
 # USB에 들어갈 수 있는 파일. 뒤로 갈수록 늦게 쓴다. kttvboot.img가 맨 끝이라, 만들다 만 USB로는 설치 화면이 뜨지 않는다.
@@ -144,9 +144,38 @@ def _clean_appledouble(root):
         path.with_name('._' + path.name).unlink(missing_ok=True)
 
 
-def make(disk, expected, release, report):
-    """USB를 만든다. expected는 사용자가 확인한 할 일이다. report(단계 이름, 0~1 또는 None)를 부른다."""
+def _read(path):
+    with open(path, 'rb') as stream:
+        while data := stream.read(CHUNK):
+            yield data
+
+
+def add_files(release, additions, step=lambda size: None):
+    """받은 system.img에 사용자가 고른 파일을 넣은 것으로 바꾼다. (바뀐 목록, {경로: 내용})을 돌려준다. 받은 파일은 그대로다."""
+    system = next(item for item in release['files'] if item['path'] == 'kttv/system.img')
+    listing = next(item for item in release['files'] if item['path'] == 'kttv/manifest.txt')
+    patch = addons.Patch(_cached(release, system), additions)
+    done = 0
+
+    def count(size):
+        nonlocal done
+        done += size
+        step(done / patch.size)
+    sha, size = addons.digest(patch.parts(), count)
+    if size != patch.size:
+        raise DiskError('고른 파일이 바뀌었어요. 다시 해 주세요.')
+    text = addons.manifest(_cached(release, listing).read_text(), 'system.img', sha, size).encode()
+    new = {system['path']: (size, sha), listing['path']: (len(text), hashlib.sha256(text).hexdigest())}
+    files = [{'path': item['path'], 'size': new[item['path']][0], 'sha256': new[item['path']][1]} if item['path'] in new else item
+             for item in release['files']]
+    return {**release, 'files': files}, {system['path']: patch.parts, listing['path']: lambda: [text]}
+
+
+def make(disk, expected, release, report, additions=()):
+    """USB를 만든다. expected는 사용자가 확인한 할 일이다. report(단계 이름, 0~1 또는 None)를 부른다.
+    additions는 사용자가 고른 GApps와 Widevine이다 (addons.load_gapps, addons.load_widevine)."""
     size = total(release)
+    changed = {}
 
     def progress(label):
         done = 0
@@ -159,6 +188,11 @@ def make(disk, expected, release, report):
         return step
 
     download(release, progress('설치 파일을 받고 있어요'))
+    if additions:
+        words = '고른 파일을 시스템에 넣고 있어요'
+        report(words, 0)
+        release, changed = add_files(release, additions, lambda part: report(words, min(part, 1)))
+        size = total(release)
     disk = disks.find(disk)
     if plan(disk) != expected:
         raise DiskError('USB 메모리의 내용이 바뀌었어요. 다시 골라 주세요.')
@@ -177,8 +211,9 @@ def make(disk, expected, release, report):
         step = progress('USB 메모리에 복사하고 있어요')
         (root / 'kttv').mkdir(exist_ok=True)
         for item in release['files']:
-            with open(_cached(release, item), 'rb') as source, open(root / item['path'], 'wb') as target:
-                while data := source.read(CHUNK):
+            source = changed[item['path']]() if item['path'] in changed else _read(_cached(release, item))
+            with open(root / item['path'], 'wb') as target:
+                for data in source:
                     target.write(data)
                     target.flush()
                     os.fsync(target.fileno())       # 진행률이 실제로 쓴 만큼만 오르게 한다
