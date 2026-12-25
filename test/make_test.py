@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -24,13 +25,14 @@ from kttv_usb import core, disks  # noqa: E402
 
 
 class Server(http.server.BaseHTTPRequestHandler):
-    files, asked = {}, []
+    files, asked, paths = {}, [], []
 
     def do_GET(self):
         name = self.path.rsplit('/', 1)[-1]
         data = self.files[name]
         start = int((self.headers.get('Range') or 'bytes=0-')[6:-1])
         self.asked.append((name, start))
+        self.paths.append(self.path)
         self.send_response(206 if start else 200)
         self.send_header('Content-Length', str(len(data) - start))
         self.end_headers()
@@ -153,6 +155,27 @@ class MakeTest(unittest.TestCase):
             core.plan(self.disk())
         run('diskutil', 'mount', self.node + 's1')
         self.assertEqual((root / 'mine.txt').read_text(), 'mine')
+
+    def test_latest_release(self):
+        """최신 릴리스의 release.json이 가리키는 버전 고정 주소에서 받는다. 사용자가 준 주소가 있으면 그것이 먼저다."""
+        publish('1', 'a')
+        here = os.environ['KTTV_USB_BASE']
+        release = json.loads(Server.files['release.json'])
+        Server.files['release.json'] = json.dumps({**release, 'base': here + '/download/1'}).encode()
+        self.assertEqual(core.load_release()['base'], here)
+        module = types.ModuleType('kttv_usb._base')
+        module.BASE = here + '/latest/download'
+        sys.modules['kttv_usb._base'] = module
+        del os.environ['KTTV_USB_BASE']
+        try:
+            found = core.load_release()
+            self.assertEqual(found['base'], here + '/download/1')
+            Server.paths.clear()
+            core.download(found)
+        finally:
+            os.environ['KTTV_USB_BASE'] = here
+            del sys.modules['kttv_usb._base']
+        self.assertEqual({path.rsplit('/', 1)[0] for path in Server.paths}, {'/download/1'})
 
     def test_backup_on_gpt(self):
         root = self.format('GPTFormat')

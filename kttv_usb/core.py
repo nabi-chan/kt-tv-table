@@ -21,7 +21,7 @@ CACHE = Path(os.environ.get('KTTV_USB_TEMP') or Path(tempfile.gettempdir(), 'ktt
 
 
 def base_url():
-    """릴리스 자산이 있는 주소. pack.py가 _base.py를 만들어 넣는다. KTTV_USB_BASE(file:// 가능)가 먼저다."""
+    """최신 릴리스의 자산 주소. pack.py가 _base.py를 만들어 넣는다. KTTV_USB_BASE(file:// 가능)가 먼저다."""
     url = os.environ.get('KTTV_USB_BASE')
     if not url:
         try:
@@ -45,6 +45,9 @@ def load_release():
     if sorted(item['path'] for item in release['files']) != sorted(PATHS):
         raise DiskError('이 릴리스는 지금 도구와 맞지 않아요. 도구를 다시 받아 주세요.')
     release['files'].sort(key=lambda item: PATHS.index(item['path']))
+    # 파일은 그 버전에 고정된 주소에서 받는다. 받는 사이에 새 릴리스가 올라와도 두 버전이 섞이지 않는다.
+    if os.environ.get('KTTV_USB_BASE') or not release.get('base'):
+        release['base'] = base_url()
     return release
 
 
@@ -87,7 +90,7 @@ def download(release, step=lambda size: None):
         if have >= item['size']:
             part.unlink()
             have = 0
-        url = base_url() + '/' + path.name
+        url = release['base'].rstrip('/') + '/' + path.name
         try:
             with _open(url, have) as source:
                 if have and getattr(source, 'status', None) != 206:

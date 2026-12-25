@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # KTTV setup USB maker launcher (Windows 10/11 x64).
 #
-#   irm @BASE@/KttvUsb.ps1 | iex
+#   irm @LATEST@/KttvUsb.ps1 | iex
 #
 # 1. Download the pinned Python (about 30 MB) and the app (kttv-usb.pyz) into %TEMP%\kttv-usb (SHA-256 checked).
 # 2. Open the window without a console (pythonw.exe) and return. Output goes to gui.log and gui.err.log there.
@@ -53,12 +53,13 @@ function Start-KttvUsb {
     if (-not ((Test-Path -LiteralPath $app) -and ((Get-Sha $app) -eq $appSha))) { Get-Pinned "$base/kttv-usb.pyz" $app $appSha }
 
     if ($env:KTTV_USB_NO_GUI -eq '1') { Write-Host (K '7KSA67mE7ZaI7Ja07JqULiDssL3snYAg652E7Jqw7KeAIOyViuyVhOyalC4='); return }
-    $before = $env:KTTV_USB_BASE, $env:KTTV_USB_TEMP
-    $env:KTTV_USB_BASE = $base; $env:KTTV_USB_TEMP = $root
+    # KTTV_USB_BASE reaches the app only when the user set it. Otherwise the app looks up the latest release.
+    $before = $env:KTTV_USB_TEMP
+    $env:KTTV_USB_TEMP = $root
     try {
         Start-Process -FilePath (Join-Path $pyHome 'pythonw.exe') -ArgumentList "`"$app`"" -WorkingDirectory $root `
             -RedirectStandardOutput (Join-Path $root 'gui.log') -RedirectStandardError (Join-Path $root 'gui.err.log')
-    } finally { $env:KTTV_USB_BASE, $env:KTTV_USB_TEMP = $before }
+    } finally { $env:KTTV_USB_TEMP = $before }
     Write-Host ((K '7LC97J2EIOudhOyboOyWtOyalC4g7J20IOywveydgCDri6vslYTrj4Qg64+87JqULiAo6riw66GdOiB7MH0p') -f (Join-Path $root 'gui.log'))
 }
 try { Start-KttvUsb } catch { Write-Host $_.Exception.Message -ForegroundColor Red }
