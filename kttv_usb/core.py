@@ -54,6 +54,11 @@ def is_debug(version):
     return version.endswith('-debug')
 
 
+def title(version):
+    """사람에게 보일 이름. 1.0.3은 TVOS 1.0.3, 1.0.0-tablet-debug는 TabletOS 1.0.0 디버그다."""
+    return ('TabletOS ' if is_tablet(version) else 'TVOS ') + version.split('-')[0] + (' 디버그' if is_debug(version) else '')
+
+
 def is_tablet(version):
     return '-tablet' in version
 

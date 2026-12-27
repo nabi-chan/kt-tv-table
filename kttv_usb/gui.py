@@ -109,8 +109,7 @@ class App:
         self.fill_chooser()
 
     def name_release(self, tag):
-        return tag + (' (최신 정식 버전)' if tag == self.latest else ' (태블릿, 디버그)' if core.is_tablet(tag) and core.is_debug(tag)
-                      else ' (태블릿)' if core.is_tablet(tag) else ' (디버그)' if core.is_debug(tag) else '')
+        return core.title(tag) + (' (최신 정식 버전)' if tag == self.latest else '')
 
     def fill_chooser(self):
         if not self.latest:
@@ -257,12 +256,11 @@ class App:
                 detail += '\nWindows가 관리자 권한을 물으면 "예"를 누르세요.'
         else:
             title, action = '설치 파일만 바꿀게요', '파일 바꾸기'
-            detail = '%s에 테이블TV의 순정 백업이 있어요. 백업은 그대로 두고 설치 파일만 버전 %s로 바꿔요.' % (name, self.release['version'])
+            detail = '%s에 테이블TV의 순정 백업이 있어요. 백업은 그대로 두고 설치 파일만 %s로 바꿔요.' % (name, core.title(self.release['version']))
         if core.is_tablet(self.release['version']):
-            detail += ('\n태블릿 버전(%s)이에요. TV 버전에서 바꾸려면 처음부터 설치해야 해서 테이블TV의 앱과 데이터가 지워져요.'
-                       % self.release['version'])
+            detail += '\n태블릿 버전이에요. TV 버전에서 바꾸려면 처음부터 설치해야 해서 테이블TV의 앱과 데이터가 지워져요.'
         if core.is_debug(self.release['version']):
-            detail += '\n디버그 버전(%s)이에요. 개발과 문제 확인용이라 평소에는 정식 버전을 쓰세요.' % self.release['version']
+            detail += '\n디버그 버전이에요. 개발과 문제 확인용이라 평소에는 정식 버전을 쓰세요.'
         if self.extras:
             detail += '\n같이 설치: %s' % ', '.join(name for name, *_ in EXTRAS if name in self.extras)
         ttk.Label(self.body, text=title, font=('TkDefaultFont', 14, 'bold'), wraplength=WIDTH).grid(sticky='w')
