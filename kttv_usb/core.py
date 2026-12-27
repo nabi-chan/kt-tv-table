@@ -11,7 +11,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from . import addons, disks
+from . import addons, disks, stock
 from .disks import DiskError
 
 # USB에 들어갈 수 있는 파일. 뒤로 갈수록 늦게 쓴다. kttvboot.img가 맨 끝이라, 만들다 만 USB로는 설치 화면이 뜨지 않는다.
@@ -171,6 +171,16 @@ def add_files(release, additions, step=lambda size: None):
     return {**release, 'files': files}, {system['path']: patch.parts, listing['path']: lambda: [text]}
 
 
+def fill_stock(release, pieces):
+    """받은 커널 이미지 두 개의 빈자리를 순정 백업에서 꺼낸 것으로 채운다. add_files와 같은 모양으로 돌려준다."""
+    items = {Path(item['path']).name: item for item in release['files']}
+    images = stock.fill({name: _cached(release, items[name]).read_bytes() for name in ('kernel.img', 'kttvboot.img')},
+                        _cached(release, items['manifest.txt']).read_text(), pieces)
+    new = {items[name]['path']: data for name, data in images.items()}
+    files = [{**item, 'sha256': hashlib.sha256(new[item['path']]).hexdigest()} if item['path'] in new else item for item in release['files']]
+    return {**release, 'files': files}, {path: lambda data=data: [data] for path, data in new.items()}
+
+
 def make(disk, expected, release, report, additions=()):
     """USB를 만든다. expected는 사용자가 확인한 할 일이다. report(단계 이름, 0~1 또는 None)를 부른다.
     additions는 사용자가 고른 GApps와 Widevine이다 (addons.load_gapps, addons.load_widevine)."""
@@ -196,6 +206,15 @@ def make(disk, expected, release, report, additions=()):
     disk = disks.find(disk)
     if plan(disk) != expected:
         raise DiskError('USB 메모리의 내용이 바뀌었어요. 다시 골라 주세요.')
+    if expected == 'keep':
+        report('순정 백업에서 부팅에 필요한 파일을 꺼내고 있어요', None)
+        try:
+            pieces = stock.load(Path(disk.volumes[0].path))
+        except OSError as error:
+            raise DiskError('USB 메모리의 내용을 읽지 못해서 멈췄어요.\n%s' % error)
+        if pieces:
+            release, filled = fill_stock(release, pieces)
+            changed.update(filled)
     if expected == 'erase':
         report('USB 메모리를 포맷하고 있어요', None)
         disk = disks.erase(disk)

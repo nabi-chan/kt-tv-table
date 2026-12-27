@@ -103,7 +103,8 @@ def _mac_remount(disk):
 WIN_LIST = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$sticks = @(Get-CimInstance Win32_DiskDrive | Where-Object { $_.InterfaceType -eq 'USB' -and $_.MediaType -eq 'Removable Media' } | ForEach-Object { [int]$_.Index })
+# UASP로 붙는 USB 메모리는 Win32_DiskDrive의 InterfaceType이 SCSI다. USB인지는 Get-Disk의 BusType으로만 본다.
+$sticks = @(Get-CimInstance Win32_DiskDrive | Where-Object { $_.MediaType -eq 'Removable Media' } | ForEach-Object { [int]$_.Index })
 $out = @(Get-Disk | Where-Object { $sticks -contains [int]$_.Number -and "$($_.BusType)" -eq 'USB' -and -not $_.IsBoot -and -not $_.IsSystem -and -not $_.IsReadOnly } | ForEach-Object {
     $disk = $_
     $volumes = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | Sort-Object Offset | ForEach-Object {

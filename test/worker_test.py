@@ -10,10 +10,12 @@ import hashlib
 import pathlib
 import subprocess
 import sys
+import re
 import zlib
 
 classes, emmc, spi, usb, work = map(pathlib.Path, sys.argv[1:6])
 MIB = 1 << 20
+FACTS = dict(re.findall(r'^#define FACT_(\w+) "?([^"\n]+)"?$', (pathlib.Path(__file__).parent / '../installer/facts.h').read_text(), re.M))
 CMD = 'androidboot.selinux=disabled bootid=2'
 
 
@@ -32,7 +34,7 @@ def run(box, mode, name='out.txt'):
     out = box / name
     out.write_text('')
     subprocess.run(['java', '-Dkttv.test.part=%s/p' % box, '-Dkttv.test.cmdline=%s/cmdline' % box,
-                    '-Dkttv.test.spi=%s/spi' % box, '-Dkttv.test.firmware=' + (box / 'firmware').read_text(), '-cp', str(classes),
+                    '-Dkttv.test.spi=%s/spi' % box, '-Dkttv.test.board=%s/board' % box, '-Dkttv.test.firmware=' + (box / 'firmware').read_text(), '-cp', str(classes),
                     'net.quber.afactorymode.Worker', mode, str(box / 'usb'), '-', str(out)], check=True)
     return out.read_text()
 
@@ -47,6 +49,9 @@ def case(name, mode, want, change=lambda box: None, written=False, after=lambda 
     for n in range(1, 23):
         clone(emmc / ('mmcblk0p%d.img' % n), box / ('p%d' % n))
     clone(spi, box / 'spi')
+    with open(emmc / 'mmcblk0p19.img', 'rb') as stream:
+        stream.seek(int(FACTS['P19_BOARD_OFFSET']))
+        (box / 'board').write_bytes(stream.read(int(FACTS['BOARD_BYTES'])))
     subprocess.run(['cp', '-cR', '%s/' % usb, str(box / 'usb')], check=True)
     (box / 'cmdline').write_text(CMD + '\n')
     (box / 'firmware').write_text('1.0.2160')
@@ -69,6 +74,7 @@ def armed(box, text):
     assert misc[:64] == b'boot-kernel'.ljust(32, b'\0') + b'install-success-2'.ljust(32, b'\0')
     assert misc[64:] == (emmc / 'mmcblk0p10.img').read_bytes()[64:]
     rows = [row.split() for row in (box / 'usb/kttv/manifest.txt').read_text().splitlines()]
+    assert rows[2][2] == 'kernel.img:board.bin'
     for want, _, image in rows[:2]:
         path = box / 'usb' / image if image == 'kttvboot.img' else box / 'usb/kttv' / image
         assert hashlib.sha256(path.read_bytes()).hexdigest() == want, image
@@ -130,6 +136,8 @@ CASES = [
     ('p8-used', 'arm', 'bad', lambda b: patch(b / 'p8', 0, b'x')),
     ('p13', 'arm', 'bad', lambda b: patch(b / 'p13', 4000000, b'x')),
     ('p18', 'arm', 'bad', lambda b: patch(b / 'p18', 9000000, b'x')),
+    ('board', 'arm', 'bad', lambda b: patch(b / 'board', 100, b'xx')),
+    ('board-missing', 'arm', 'bad', lambda b: (b / 'board').unlink()),
     ('misc', 'arm', 'bad', lambda b: patch(b / 'p10', 0, b'boot-recovery')),
     ('spi-copy', 'check', 'bad', lambda b: patch(b / 'spi', 0x200010, b'x'), False, lambda b, t: diagnosed(b, t, '내용이 깨졌어요')),
     ('spi-empty', 'check', 'bad', lambda b: patch(b / 'spi', 0x200000, b'\xff' * 0x20000), False, lambda b, t: diagnosed(b, t, '비어 있어요')),

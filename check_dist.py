@@ -7,7 +7,7 @@
 보는 것:
   1. 순정 /system에 있던 파일과 내용이 같은 파일 (이름을 바꿨어도 찾는다). PUBLIC은 AOSP에도 있는 파일이라 뺀다
   2. GApps, Widevine, KT 부팅 화면 (이름과 해시)
-  3. 커널 이미지 두 개의 순정 BL31, 내장 ramdisk 안의 1번 파일
+  3. 커널 이미지 두 개의 순정 BL31, 내장 ramdisk(압축한 구간과 압축하지 않은 구간) 안의 1번 파일
   4. USB에 남은 백업·기록·로고 (기기 고유값이 들어 있다)
 APK와 APEX 안은 열어 보지 않는다. 이름과 전체 해시로만 본다.
 """
@@ -100,7 +100,11 @@ def main():
         at, size = int(FACTS['BL31_OFFSET']), int(FACTS['BL31_BYTES'])
         if any(image[at:at + size]):
             bad.append('%s  순정 BL31 자리가 비어 있지 않다' % path.name)
-        for name, data in cpio(ramdisk(image)):
+        front = re.search(rb'070701[0-9a-f]{104}', image)       # 압축하지 않은 구간의 첫 헤더
+        plain = list(cpio(image[front.start():])) if front else []
+        if path.name == 'kernel.img' and not any(name.endswith('/board.bin') and not any(data) for name, data in plain):
+            bad.append('kernel.img  board.bin 자리가 비어 있지 않거나 없다')
+        for name, data in plain + list(cpio(ramdisk(image))):
             count += 1
             if len(data) >= SMALL:
                 check(path.name, name, hashlib.sha256(data).hexdigest())

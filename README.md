@@ -44,10 +44,11 @@ irm https://github.com/nabi-chan/kt-tv-table/releases/latest/download/KttvUsb.ps
 | 항목 | 필요한 파일 |
 |---|---|
 | Google 앱 | [MindTheGapps](https://github.com/MindTheGapps/17.0.0-arm64-ATV/releases)의 `17.0.0-arm64-ATV` **minimal** ZIP. `full`과 `gtv`는 지원하지 않습니다 |
-| Widevine(L3) | `com.google.android.widevine.nonupdatable.apex`, SHA-256 `d5f36c0da3d5af782cd580227110b007fd21c3b3c25448af3e67c8652b60d82a` |
+| Widevine(L3) | LineageOS 24의 Amlogic G12 계열 Android TV 기기(`amlogic/g12-common`, `lineage-24.0`)에 포함된 `com.google.android.widevine.nonupdatable.apex`. 3,334,144바이트, SHA-256 `d5f36c0da3d5af782cd580227110b007fd21c3b3c25448af3e67c8652b60d82a` |
 
 - 이미 LineageOS를 설치한 기기에는 파일을 선택하여 만든 USB로 **업데이트**하면 추가됩니다. 앱과 데이터는 유지됩니다.
 - 이후 버전으로 업데이트할 때도 파일을 다시 선택해야 합니다. 선택하지 않으면 해당 구성 요소가 제거됩니다.
+- Widevine은 위의 해시와 일치하는 파일만 지원합니다. 다른 버전을 넣으면 기기가 부팅되지 않을 수 있으므로 해시 검사를 우회하지 마십시오.
 - 이렇게 만든 USB 메모리와 이미지는 타인에게 배포하지 마십시오.
 
 ### 2. 기기에 설치하기
@@ -71,6 +72,8 @@ USB 메모리를 연결하고 전원을 켜면 메뉴가 표시됩니다.
 | 업데이트 | LineageOS | 앱과 데이터를 유지하고 시스템을 교체합니다 |
 | 처음부터 설치 | LineageOS | 데이터를 삭제하고 다시 설치합니다 |
 | 순정 복원 | 해당 기기의 백업이 USB에 있음 | 순정 상태로 되돌립니다 |
+
+LineageOS를 설치한 기기에 사용할 USB는 **순정 백업이 들어 있는 USB 메모리**로 만들어야 합니다. 릴리스에는 부팅과 Wi-Fi에 필요한 제조사 파일이 포함되어 있지 않으며, USB 만들기 프로그램이 순정 백업에서 추출하여 추가합니다. 백업이 없는 USB는 기가지니 로고에서 멈춥니다. 다른 USB 메모리를 사용하려면 FAT32(MBR)로 포맷하고 보관한 `kttv/backup/` 폴더를 같은 경로에 복사한 후 프로그램을 실행하십시오.
 
 터치를 사용할 수 없으면 적외선 리모컨의 방향키와 확인 버튼으로 조작할 수 있습니다.
 
@@ -115,8 +118,8 @@ python3 make_usb.py --apk <앱 폴더>/SmartFactory.apk --boot <커널 폴더>/k
 Google 앱, Widevine, KT 브랜드 자산, 순정 펌웨어가 포함된 이미지는 배포할 수 없습니다. 다음 절차에 따라 배포용 이미지를 준비하십시오.
 
 1. LineageOS를 `KTTV_DIST=true`로 빌드합니다.
-2. 해당 빌드의 `ramdisk.img`와 linux-firmware의 펌웨어로 내장 저장소용 커널을 빌드합니다.
-3. `make_usb.py --dist`로 USB 폴더를 생성하고 `check_dist.py`로 검사합니다.
+2. 해당 빌드의 `ramdisk.img`와 순정 `board.bin`으로 내장 저장소용 커널을 빌드합니다.
+3. `make_usb.py --dist`로 USB 폴더를 생성하고(이때 순정 BL31과 `board.bin`을 이미지에서 제거합니다) `check_dist.py`로 검사합니다.
 4. 릴리스 파일을 생성합니다.
 
 ```sh

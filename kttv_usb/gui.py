@@ -14,9 +14,13 @@ WIDTH = 520
 # 배포할 수 없어서 들어 있지 않은 것. 사용자가 직접 받은 파일을 고르면 같이 넣는다: 이름, 설명, 파일 종류, 읽는 함수
 EXTRAS = (('MindTheGapps', 'Google Play 등 Google 앱. 17.0.0-arm64-ATV minimal ZIP', '*.zip', addons.load_gapps),
           ('Widevine', '보호된 영상 재생(L3). com.google.android.widevine.nonupdatable.apex', '*.apex', addons.load_widevine))
-NEXT = ('1. 테이블TV에 USB 메모리를 꽂으세요.\n'
-        '2. 순정이면 켜진 채로 꽂고, LineageOS가 깔려 있으면 꽂은 뒤 전원을 껐다 켜세요.\n'
-        '3. 테이블TV 화면의 안내를 따르세요.')
+# 순정 백업이 없는 USB는 확인 앱이 기기의 순정 파일로 완성한다. 그래서 순정 기기에서만 쓸 수 있다 (stock.py).
+NEXT = {'erase': '1. 순정 OS가 켜진 테이블TV에 USB 메모리를 꽂으세요.\n'
+                 '2. 테이블TV 화면의 안내를 따르세요.\n\n'
+                 'LineageOS를 이미 설치한 테이블TV에서는 이 USB로 부팅되지 않아요.',
+        'keep': '1. 테이블TV에 USB 메모리를 꽂으세요.\n'
+                '2. 순정이면 켜진 채로 꽂고, LineageOS가 깔려 있으면 꽂은 뒤 전원을 껐다 켜세요.\n'
+                '3. 테이블TV 화면의 안내를 따르세요.'}
 
 
 def gb(size):
@@ -194,7 +198,9 @@ class App:
         name = '%s (%s)' % (disk.name, gb(disk.size))
         if task == 'erase':
             title, action = '%s의 내용이 모두 지워져요' % name, '지우고 만들기'
-            detail = '지운 내용은 되돌릴 수 없어요. 필요한 파일이 있으면 먼저 옮겨 두세요.'
+            detail = ('지운 내용은 되돌릴 수 없어요. 필요한 파일이 있으면 먼저 옮겨 두세요.\n'
+                      '이 USB는 순정 테이블TV에 처음 설치할 때만 쓸 수 있어요. LineageOS를 이미 설치했다면 '
+                      '순정 백업(kttv/backup 폴더)이 든 USB를 고르세요.')
             if disks.WINDOWS:
                 detail += '\nWindows가 관리자 권한을 물으면 "예"를 누르세요.'
         else:
@@ -211,7 +217,7 @@ class App:
 
     def start(self, disk, task):
         self.clear('work')
-        self.busy = True
+        self.busy, self.task = True, task
         self.stage = self.text('준비하고 있어요')
         self.bar = ttk.Progressbar(self.body, maximum=1000, length=WIDTH)
         self.bar.grid(sticky='ew', pady=(12, 8))
@@ -249,7 +255,7 @@ class App:
             return
         self.made = True
         out = '이제 USB 메모리를 빼도 돼요.' if ejected else '탐색기에서 USB 드라이브를 "꺼내기" 한 다음 빼세요.'
-        self.show_message('설치 USB를 만들었어요', out + '\n\n' + NEXT, '하나 더 만들기', self.show_list)
+        self.show_message('설치 USB를 만들었어요', out + '\n\n' + NEXT[self.task], '하나 더 만들기', self.show_list)
 
     def show_message(self, title, detail, action, command):
         self.clear('message')

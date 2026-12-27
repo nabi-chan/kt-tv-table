@@ -28,3 +28,8 @@
 #define FACT_BL31_OFFSET 16520
 /* 순정 p18에서 BL31이 놓인 자리 */
 #define FACT_P18_BL31_OFFSET 24712
+/* 이 기기의 Wi-Fi 보정값. 순정 /system/lib/firmware/fakeboar.bin이고 배포용 kernel.img에는 비어 있다. 채우는 자리는 manifest.txt에 있다 */
+#define FACT_BOARD_BYTES 8124
+#define FACT_BOARD "859b59c501fae66eb8d904b5d68e19d8c4d87970a87919daddd17e58ce615b44"
+/* 순정 p19에서 그 파일이 놓인 자리 (기기 두 대에서 같음) */
+#define FACT_P19_BOARD_OFFSET 108687360

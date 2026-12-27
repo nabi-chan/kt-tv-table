@@ -8,7 +8,7 @@
 설치기는 항상 GitHub의 최신 릴리스(releases/latest)를 본다. 어떤 파일을 받을지는 그 릴리스의 release.json이 정한다.
 
 USB 폴더는 make_usb.py --dist로 만들고 check_dist.py를 통과한 것이어야 한다.
-여기서도 정해진 파일만 있는지, 커널의 제조사 BL31 자리가 비었는지 본다. 개인용 폴더(순정 백업, 로고, GApps용 커널)는 걸린다.
+여기서도 정해진 파일만 있는지, 커널의 제조사 파일(BL31, board.bin) 자리가 비었는지 본다. 개인용 폴더(순정 백업, 로고, GApps용 커널)는 걸린다.
 """
 import argparse
 import hashlib
@@ -67,6 +67,14 @@ def main():
             stream.seek(BL31_AT)
             if stream.read(BL31_LEN) != bytes(BL31_LEN):
                 raise SystemExit('배포용이 아니다. 제조사 BL31이 들어 있다: %s' % name)
+    rows = [row.split() for row in (args.usb / 'kttv/manifest.txt').read_text().splitlines()]
+    board = [int(row[1]) for row in rows if row[2:] == ['kernel.img:board.bin']]
+    if len(board) != 1:
+        raise SystemExit('manifest.txt에 board.bin을 채울 자리가 없다. 이대로 배포하면 Wi-Fi가 켜지지 않는다')
+    with open(args.usb / 'kttv/kernel.img', 'rb') as stream:
+        stream.seek(board[0])
+        if stream.read(int(FACTS['BOARD_BYTES'])) != bytes(int(FACTS['BOARD_BYTES'])):
+            raise SystemExit('배포용이 아니다. 제조사 board.bin이 들어 있다')
 
     sys.path.insert(0, str(HERE))
     from kttv_usb import addons

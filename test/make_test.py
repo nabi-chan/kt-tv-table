@@ -22,7 +22,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 TEMP = pathlib.Path(tempfile.mkdtemp(prefix='kttv-usb-test.'))
 os.environ['KTTV_USB_TEMP'] = str(TEMP / 'cache')
-from kttv_usb import core, disks  # noqa: E402
+from kttv_usb import core, disks, stock  # noqa: E402
 
 
 class Server(http.server.BaseHTTPRequestHandler):
@@ -123,6 +123,37 @@ class MakeTest(unittest.TestCase):
         self.make()
         root = self.check(second)
         self.assertEqual((root / 'kttv/backup/abc/p01.000').read_bytes(), b'stock')
+
+    def test_update_fills_from_backup(self):
+        """끝난 순정 백업이 있는 USB는 커널 이미지의 빈자리를 백업에서 채워 만든다. 꺼낼 수 없으면 아무것도 바꾸지 않는다."""
+        saved = stock.BL31, stock.BOARD
+        self.addCleanup(lambda: (setattr(stock, 'BL31', saved[0]), setattr(stock, 'BOARD', saved[1])))
+        sha = lambda data: hashlib.sha256(data).hexdigest()
+        bl31, board = b'\1' * stock.BL31_BYTES, b'\2' * stock.BOARD_BYTES
+        stock.BL31, stock.BOARD = sha(bl31), sha(board)
+        contents = publish('1', 'a')
+        want, rows = dict(contents), []
+        for path, spots in (('kttvboot.img', [(stock.BL31_OFFSET, bl31)]), ('kttv/kernel.img', [(stock.BL31_OFFSET, bl31), (2_000_000, board)])):
+            full, blank = bytearray(contents[path]), bytearray(contents[path])
+            for at, data in spots:
+                full[at:at + len(data)], blank[at:at + len(data)] = data, bytes(len(data))
+            want[path], contents[path] = bytes(full), bytes(blank)
+            rows.append('%s %d %s\n' % (sha(full), len(full), pathlib.Path(path).name))
+        want['kttv/manifest.txt'] = contents['kttv/manifest.txt'] = (''.join(rows) + '%s 2000000 kernel.img:board.bin\n' % sha(board)).encode()
+        Server.files = {pathlib.Path(path).name: data for path, data in contents.items()}
+        Server.files['release.json'] = json.dumps({'version': '1', 'files': [
+            {'path': path, 'size': len(data), 'sha256': sha(data)} for path, data in contents.items()]}).encode()
+        folder = self.format() / 'kttv/backup/abc'
+        folder.mkdir(parents=True)
+        (folder / 'backup.txt').write_text('')
+        with self.assertRaisesRegex(core.DiskError, '손상돼서'):
+            self.make()
+        self.assertFalse((folder.parents[1] / 'kernel.img').exists())
+        (folder / 'p18.000').write_bytes(bytes(stock.P18_BL31_OFFSET) + bl31)
+        (folder / 'p19.003').write_bytes(bytes(8192) + board)
+        self.make()
+        root = self.check(want)
+        self.assertTrue((root / 'kttv/backup/abc/p19.003').exists())
 
     def test_refuses(self):
         publish('1', 'a')

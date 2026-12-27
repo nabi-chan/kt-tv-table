@@ -31,6 +31,8 @@ public final class Worker {
     private static final String CMDLINE = System.getProperty("kttv.test.cmdline", "/proc/cmdline");
     private static final String SPI_FILE = System.getProperty("kttv.test.spi");
     private static final String TEST_FIRMWARE = System.getProperty("kttv.test.firmware");
+    /** 순정의 Wi-Fi 보정값 */
+    private static final String BOARD = System.getProperty("kttv.test.board", "/system/lib/firmware/fakeboar.bin");
     private static final int ENV = 0x10000, HEAD = 0x20000, BCB = 0x1800;
     private static final long MIB = 1 << 20;
     /** 데이터 영역(순정 p22)의 최소 크기. installer.c의 check_device와 같다. */
@@ -106,6 +108,8 @@ public final class Worker {
         line("RUN 서명된 이미지를 확인하고 있어요");
         must(sha256(new File(PART + "13"), 0, Facts.P13_BYTES).equals(Facts.P13)
             && sha256(new File(PART + "18"), 0, Facts.P18_BYTES).equals(Facts.P18), "서명된 이미지", "펌웨어 내용이 예상과 달라요.");
+        byte[] board = new File(BOARD).length() == Facts.BOARD_BYTES ? read(BOARD, 0, Facts.BOARD_BYTES) : new byte[0];
+        must(sha256(board).equals(Facts.BOARD), "Wi-Fi 설정 파일", "펌웨어의 Wi-Fi 설정 파일이 예상과 달라요.");
         String id = id();
 
         // ---- SPI NOR. 정품 부팅 설정 사본이 있어야 서명 검사를 통과한다. 없으면 바꾼 설정으로 부팅되지 않는다. ----
@@ -153,7 +157,10 @@ public final class Worker {
         byte[] bl31 = read(PART + "18", Facts.P18_BL31_OFFSET, (int) Facts.BL31_BYTES);
         if (!sha256(bl31).equals(Facts.BL31)) throw new Stop("펌웨어 내용이 예상과 달라요.");
         for (File image : new File[] {boot, kernel}) {
-            fillBl31(image, bl31);
+            fill(image, Facts.BL31_OFFSET, bl31);
+            // 자리는 이미지마다 달라서 make_usb.py가 manifest.txt에 적어 둔다. 줄이 없으면 채울 것이 없는 이미지다.
+            long at = manifestSize(kttv, image.getName() + ":board.bin");
+            if (at > 0) fill(image, at, board);
             if (!sha256(image, 0, image.length()).equals(manifestSha(kttv, image.getName()))) {
                 throw new Stop("USB의 " + image.getName() + "이 손상됐어요. USB를 다시 만들어 주세요.");
             }
@@ -207,14 +214,14 @@ public final class Worker {
         return image;
     }
 
-    /** 배포용 커널 이미지는 순정 BL31 자리가 0으로 비어 있다. 이 기기의 순정 커널 파티션에서 꺼낸 것으로 채운다. */
-    private static void fillBl31(File image, byte[] bl31) throws Exception {
-        byte[] now = read(image.getPath(), Facts.BL31_OFFSET, bl31.length);
+    /** 배포용 커널 이미지는 제조사 파일의 자리가 0으로 비어 있다. 이 기기의 순정에서 꺼낸 것으로 채운다. */
+    private static void fill(File image, long at, byte[] data) throws Exception {
+        byte[] now = read(image.getPath(), at, data.length);
         if (!zero(now)) return;
         RandomAccessFile file = new RandomAccessFile(image, "rw");
         try {
-            file.seek(Facts.BL31_OFFSET);
-            file.write(bl31);
+            file.seek(at);
+            file.write(data);
             file.getFD().sync();
         } finally {
             file.close();

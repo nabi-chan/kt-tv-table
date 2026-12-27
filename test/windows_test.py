@@ -17,7 +17,7 @@ from kttv_usb import disks  # noqa: E402
 PWSH = sys.argv[1]
 MOCK = r"""
 $script:style = '%s'; $script:log = @()
-function Get-CimInstance { @([pscustomobject]@{Index=0;InterfaceType='SCSI';MediaType='Fixed hard disk media'}, [pscustomobject]@{Index=1;InterfaceType='USB';MediaType='External hard disk media'}, [pscustomobject]@{Index=2;InterfaceType='USB';MediaType='Removable Media'}) }
+function Get-CimInstance { @([pscustomobject]@{Index=0;InterfaceType='SCSI';MediaType='Fixed hard disk media'}, [pscustomobject]@{Index=1;InterfaceType='USB';MediaType='External hard disk media'}, [pscustomobject]@{Index=2;InterfaceType='SCSI';MediaType='Removable Media'}) }
 function Get-Disk { param($Number)
   $all = 0..2 | ForEach-Object { [pscustomobject]@{Number=$_;BusType=$(if ($_) {'USB'} else {'NVMe'});IsBoot=($_ -eq 0);IsSystem=($_ -eq 0);IsReadOnly=$false;FriendlyName="disk $_ ";Size=[uint64]61524148224;UniqueId="id'$_";PartitionStyle=$script:style;LargestFreeExtent=[uint64]61523099648} }
   if ($null -ne $Number) { $all[$Number] } else { $all } }

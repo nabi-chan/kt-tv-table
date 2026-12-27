@@ -9,8 +9,9 @@
   kttvboot.img          부트로더가 읽는 설치 커널
   kttv/kernel.img, system.img, logo.img, version.txt, manifest.txt
 
---dist  배포용. 커널 이미지에 든 순정 BL31(제조사 것) 자리를 0으로 비운다. 앱이 설치하는 기기에서 꺼내 채운다.
-        manifest.txt에는 채운 뒤의 해시를 적는다. logo.img(KT 로고)는 배포용에 넣지 못하게 막는다.
+--dist  배포용. 커널 이미지에 든 제조사 파일(순정 BL31, Wi-Fi board.bin)의 자리를 0으로 비운다. 처음 설치할 때는 앱이 기기에서,
+        USB를 다시 만들 때는 USB 만들기 프로그램이 순정 백업에서 꺼내 채운다.
+        manifest.txt에는 채운 뒤의 해시와, board.bin이 들어갈 자리(크기 대신)를 적는다. logo.img(KT 로고)는 배포용에 넣지 못하게 막는다.
 """
 import argparse
 import hashlib
@@ -21,6 +22,22 @@ import shutil
 HERE = pathlib.Path(__file__).resolve().parent
 FACTS = dict(re.findall(r'^#define FACT_(\w+) "?([^"\n]+)"?$', (HERE / 'installer/facts.h').read_text(), re.M))
 BL31_AT, BL31_LEN = int(FACTS['BL31_OFFSET']), int(FACTS['BL31_BYTES'])
+
+# 커널에 내장한 ramdisk의 압축하지 않은 구간에 이 이름이 보인다 (kt-table-tv의 mkramdisk.py --plain)
+BOARD_NAME, BOARD_LEN = b'lib/firmware/ath10k/QCA6174/hw3.0/board.bin\0', int(FACTS['BOARD_BYTES'])
+
+
+def board_at(data):
+    """압축하지 않은 board.bin의 자리. 없으면 None (압축된 ramdisk에 든 예전 커널)."""
+    name = data.find(BOARD_NAME)
+    if name < 0:
+        return None
+    start = name - 110              # newc cpio 헤더
+    at = start + (110 + len(BOARD_NAME) + 3 & ~3)
+    if data[start:start + 6] != b'070701' or data.find(BOARD_NAME, name + 1) >= 0 \
+            or hashlib.sha256(data[at:at + BOARD_LEN]).hexdigest() != FACTS['BOARD']:
+        raise SystemExit('커널 안의 board.bin이 예상과 다르다')
+    return at
 
 
 def digest(path):
@@ -53,6 +70,14 @@ def main():
         if len(data) > 32 << 20:
             raise SystemExit('32 MiB를 넘는다: %s' % source)
         rows.append((hashlib.sha256(data).hexdigest(), len(data), target.name))
+        if target.name == 'kernel.img':
+            at = board_at(data)
+            if at is not None:
+                rows.append((FACTS['BOARD'], at, 'kernel.img:board.bin'))
+            elif args.dist:
+                raise SystemExit('배포용 커널에는 순정 board.bin이 압축하지 않은 구간에 있어야 한다: %s' % source)
+            if args.dist:
+                data[at:at + BOARD_LEN] = bytes(BOARD_LEN)
         if args.dist:
             data[BL31_AT:BL31_AT + BL31_LEN] = bytes(BL31_LEN)
         target.write_bytes(data)
