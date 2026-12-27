@@ -34,6 +34,18 @@ TABLET_SKIP = tuple('system/product/' + name for name in (
 )) + ('system/system_ext/priv-app/SetupWizard/',)
 LAUNCHERS = ('TVLauncher', 'LauncherX')     # full, gtv 판에만 있다
 GAPPS_HELP = 'TV 버전에는 17.0.0-arm64-ATV의 minimal ZIP, 태블릿 버전에는 17.0.0-arm64 ZIP을 골라 주세요.'
+# 설치기가 받는 곳. 우리가 확인한 버전으로 고정한다. 태블릿용은 자리가 얼마 남지 않아서, 바꿀 때는 들어가는지 먼저 본다.
+SOURCES = {
+    'gapps': {'title': 'Google 앱', 'size': 230043054, 'sha256': '082209850746aa5da16e36317dc224508dc99e827e0417202a304587e9838b88',
+              'url': 'https://github.com/MindTheGapps/17.0.0-arm64-ATV/releases/download/MindTheGapps-17.0.0-arm64-ATV-20261218_003505/'
+                     'MindTheGapps-17.0.0-arm64-ATV-minimal-20261218_003505.zip'},
+    'gapps-tablet': {'title': 'Google 앱', 'size': 544284491, 'sha256': '3e4cbb79d9b5caf74ebbbfaacf2097a59c48ad9432eaeff4c879842fda3bbd75',
+                     'url': 'https://github.com/MindTheGapps/17.0.0-arm64/releases/download/MindTheGapps-17.0.0-arm64-20261127_104311/'
+                            'MindTheGapps-17.0.0-arm64-20261127_104311.zip'},
+    'widevine': {'title': 'Widevine', 'size': 3334144, 'sha256': 'd5f36c0da3d5af782cd580227110b007fd21c3b3c25448af3e67c8652b60d82a',
+                 'url': 'https://github.com/TheMuppets/proprietary_vendor_amlogic_g12-common/raw/bbdf94a6ddcd0fdbd6103a795ed9c180c6c5036e/'
+                        'proprietary/vendor/apex/com.google.android.widevine.nonupdatable.apex'},
+}
 LIMIT = 1600 << 20      # 테이블TV의 system 자리(p19)
 BLOCK = 4096
 CHUNK = 4 << 20
@@ -359,6 +371,12 @@ def present(path):
         folder, name = GMS_APEX.rsplit('/', 1)
         nid = _find(image, folder)
         return nid is not None and any(entry.startswith(name.encode()) for entry in image.entries(nid))
+
+
+def is_tablet(path):
+    """system.img가 태블릿 버전인가."""
+    with open(path, 'rb') as stream:
+        return _find(_Image(stream), TABLET_UI) is not None
 
 
 def digest(parts, step=lambda size: None):

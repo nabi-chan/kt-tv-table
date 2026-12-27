@@ -35,39 +35,35 @@ curl -fsSL https://github.com/nabi-chan/kt-tv-table/releases/latest/download/Ktt
 irm https://github.com/nabi-chan/kt-tv-table/releases/latest/download/KttvUsb.ps1 | iex
 ```
 
-프로그램은 TVOS의 최신 정식 릴리스를 기본으로 사용하며, 화면 위쪽의 목록에서 다른 릴리스를 선택할 수 있습니다. USB 메모리를 선택하면 설치 파일(약 1.2 GB)을 내려받아 포맷, 복사, 검증을 차례로 진행합니다. **USB 메모리의 기존 내용은 삭제됩니다.** 단, 순정 백업이 들어 있는 USB는 포맷하지 않고 설치 파일만 교체합니다.
+프로그램은 TVOS의 최신 정식 릴리스를 기본으로 사용하며, 화면 위쪽의 목록에서 다른 릴리스를 선택할 수 있습니다. USB 메모리를 선택하면 설치 파일(약 1 GB)을 내려받아 포맷, 복사, 검증을 차례로 진행합니다. **USB 메모리의 기존 내용은 삭제됩니다.** 단, 순정 백업이 들어 있는 USB는 포맷하지 않고 설치 파일만 교체합니다.
 
 #### 버전 선택
 
-| 이름 | 릴리스 태그 | 설명 |
-|---|---|---|
-| TVOS | `1.0.3` | 리모컨과 터치로 사용하는 Android TV 화면. 기본값 |
-| TabletOS | `1.0.0-tablet` | 태블릿 화면. 내비게이션 바와 태블릿용 앱을 사용합니다 |
+릴리스 하나에 네 가지 버전이 들어 있습니다.
+
+| 파일 | 설명 |
+|---|---|
+| `TVOS-<버전>.zip` | 리모컨과 터치로 사용하는 Android TV 화면. 기본값 |
+| `TabletOS-<버전>.zip` | 태블릿 화면. 내비게이션 바와 태블릿용 앱을 사용합니다 |
+| `TVOS-<버전>-debug.zip`, `TabletOS-<버전>-debug.zip` | 개발과 문제 확인을 위한 `userdebug` 빌드. 일반적인 사용에는 권장하지 않습니다 |
 
 - TVOS와 TabletOS는 데이터가 호환되지 않습니다. 서로 바꾸려면 설치 화면에서 **처음부터 설치**를 선택해야 하며, 기기의 앱과 데이터가 모두 삭제됩니다.
-- TabletOS를 설치한 기기에 TVOS 1.0.2 이하를 **업데이트**하지 마십시오. 1.0.2 이하의 설치 화면은 두 버전을 구분하지 못합니다.
-
-#### 디버그 버전
-
-이름이 `-debug`로 끝나는 릴리스는 개발과 문제 확인을 위한 `userdebug` 빌드입니다. 일반적인 사용에는 정식 버전을 권장합니다.
-
-- 개발자 옵션에서 USB 디버깅을 활성화한 후, 화면에서 승인한 컴퓨터만 adb로 연결할 수 있습니다.
-- 개발자 옵션에서 루트 디버깅을 활성화하면 `adb root`를 사용할 수 있습니다. 승인한 컴퓨터가 기기의 모든 데이터에 접근할 수 있으므로 신뢰하는 컴퓨터만 승인하십시오.
-- 정식 버전과 같은 키로 서명하므로 **업데이트**로 두 버전을 오갈 수 있으며 앱과 데이터는 유지됩니다.
+- TabletOS를 설치한 기기에 TVOS 1.0.1 이하를 **업데이트**하지 마십시오. 1.0.1 이하의 설치 화면은 두 버전을 구분하지 못합니다.
+- 정식 버전과 디버그 버전은 같은 키로 서명하므로 **업데이트**로 오갈 수 있으며 앱과 데이터는 유지됩니다.
+- 디버그 버전에서는 개발자 옵션에서 USB 디버깅을 활성화한 후 화면에서 승인한 컴퓨터만 adb로 연결할 수 있습니다. 루트 디버깅을 활성화하면 승인한 컴퓨터가 기기의 모든 데이터에 접근할 수 있으므로 신뢰하는 컴퓨터만 승인하십시오.
 
 #### Google 앱과 Widevine 함께 설치하기 (선택)
 
-직접 준비한 파일을 USB 만들기 프로그램에서 선택하면 시스템 이미지에 추가합니다.
+USB 만들기 프로그램에서 선택하면 아래 출처에서 직접 내려받아 시스템 이미지에 추가합니다. 이 저장소의 릴리스에는 포함하지 않습니다.
 
-| 항목 | 필요한 파일 |
+| 항목 | 출처 |
 |---|---|
-| Google 앱(TVOS) | [MindTheGapps](https://github.com/MindTheGapps/17.0.0-arm64-ATV/releases)의 `17.0.0-arm64-ATV` **minimal** ZIP. `full`과 `gtv`는 지원하지 않습니다 |
-| Google 앱(TabletOS) | [MindTheGapps](https://github.com/MindTheGapps/17.0.0-arm64/releases)의 `17.0.0-arm64` ZIP. 저장 공간이 제한되어 Play 스토어와 Play 서비스를 중심으로 추가합니다 |
-| Widevine(L3) | LineageOS 24의 Amlogic G12 계열 Android TV 기기(`amlogic/g12-common`, `lineage-24.0`)에 포함된 `com.google.android.widevine.nonupdatable.apex`. 3,334,144바이트, SHA-256 `d5f36c0da3d5af782cd580227110b007fd21c3b3c25448af3e67c8652b60d82a` |
+| Google 앱(TVOS) | [MindTheGapps](https://github.com/MindTheGapps/17.0.0-arm64-ATV/releases) `17.0.0-arm64-ATV` minimal, 20261218 |
+| Google 앱(TabletOS) | [MindTheGapps](https://github.com/MindTheGapps/17.0.0-arm64/releases) `17.0.0-arm64`, 20261127. 저장 공간이 제한되어 Play 스토어와 Play 서비스를 중심으로 추가합니다 |
+| Widevine(L3) | [TheMuppets](https://github.com/TheMuppets/proprietary_vendor_amlogic_g12-common) `amlogic/g12-common` |
 
-- 이미 LineageOS를 설치한 기기에는 파일을 선택하여 만든 USB로 **업데이트**하면 추가됩니다. 앱과 데이터는 유지됩니다.
-- 이후 버전으로 업데이트할 때도 파일을 다시 선택해야 합니다. 선택하지 않으면 해당 구성 요소가 제거됩니다.
-- Widevine은 위의 해시와 일치하는 파일만 지원합니다. 다른 버전을 넣으면 기기가 부팅되지 않을 수 있으므로 해시 검사를 우회하지 마십시오.
+- 이미 LineageOS를 설치한 기기에는 항목을 선택하여 만든 USB로 **업데이트**하면 추가됩니다. 앱과 데이터는 유지됩니다.
+- 이후 버전으로 업데이트할 때도 다시 선택해야 합니다. 선택하지 않으면 해당 구성 요소가 제거됩니다.
 - 이렇게 만든 USB 메모리와 이미지는 타인에게 배포하지 마십시오.
 
 ### 2. 기기에 설치하기
@@ -139,10 +135,10 @@ Google 앱, Widevine, KT 브랜드 자산, 순정 펌웨어가 포함된 이미�
 1. LineageOS를 `KTTV_DIST=true`로 빌드합니다.
 2. 해당 빌드의 `ramdisk.img`와 순정 `board.bin`으로 내장 저장소용 커널을 빌드합니다.
 3. `make_usb.py --dist`로 USB 폴더를 생성하고(이때 순정 BL31과 `board.bin`을 이미지에서 제거합니다) `check_dist.py`로 검사합니다.
-4. 릴리스 파일을 생성합니다.
+4. 네 가지 버전을 한 릴리스로 묶습니다. 디버그 버전은 `KTTV_VARIANT=userdebug`로, TabletOS는 `KTTV_DEVICE=ct1105_bw_tab`과 `KTTV_EDITION=tablet`(커널)으로 빌드합니다.
 
 ```sh
-python3 pack.py --tag <버전> <배포용 USB 폴더> <출력 폴더>
+python3 pack.py --tag <버전> <출력 폴더> tv=<USB 폴더> tv-debug=<USB 폴더> tablet=<USB 폴더> tablet-debug=<USB 폴더>
 ```
 
-출력 폴더의 모든 파일을 같은 이름의 태그(예: `1.0.0`)로 만든 릴리스에 게시합니다. 최신 릴리스로 지정한 버전이 USB 만들기 프로그램의 기본값이 됩니다. 디버그 버전은 `KTTV_VARIANT=userdebug`로 빌드하여 `<버전>-debug` 태그로 만듭니다. TabletOS는 `KTTV_DEVICE=ct1105_bw_tab`과 `KTTV_EDITION=tablet`(커널)으로 빌드하여 `<버전>-tablet`, `<버전>-tablet-debug` 태그로 만듭니다. 이 세 가지는 최신 릴리스가 되지 않도록 pre-release로 게시합니다. 로그인하지 않고 내려받을 수 있는 저장소여야 합니다. 게시하기 전에 확인하려면 `--base file://<출력 폴더>`로 생성한 후 `sh <출력 폴더>/KttvUsb.sh`를 실행하십시오.
+출력 폴더의 모든 파일을 같은 이름의 태그(예: `1.0.3`)로 만든 릴리스에 게시합니다. 최신 릴리스로 지정한 버전이 USB 만들기 프로그램의 기본값이 됩니다. 로그인하지 않고 내려받을 수 있는 저장소여야 합니다. 게시하기 전에 확인하려면 `--base file://<출력 폴더>`로 생성한 후 `sh <출력 폴더>/KttvUsb.sh`를 실행하십시오.

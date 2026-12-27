@@ -5,15 +5,13 @@ import sys
 import threading
 import tkinter as tk
 import traceback
-from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
-from . import addons, core, disks
+from . import core, disks
 
 WIDTH = 520
-# 배포할 수 없어서 들어 있지 않은 것. 사용자가 직접 받은 파일을 고르면 같이 넣는다: 이름, 설명, 파일 종류, 읽는 함수
-EXTRAS = (('MindTheGapps', 'Google Play 등 Google 앱. TV 버전은 17.0.0-arm64-ATV minimal, 태블릿 버전은 17.0.0-arm64 ZIP', '*.zip', addons.load_gapps),
-          ('Widevine', '보호된 영상 재생(L3). com.google.android.widevine.nonupdatable.apex', '*.apex', addons.load_widevine))
+# 릴리스에 담지 않는 것. 고르면 원래 올라와 있는 곳에서 받아 넣는다 (addons.SOURCES): 이름, 설명
+EXTRAS = (('gapps', 'Google 앱 (Play 스토어, Play 서비스)'), ('widevine', 'Widevine (보호된 영상 재생, L3)'))
 # 순정 백업이 없는 USB는 확인 앱이 기기의 순정 파일로 완성한다. 그래서 순정 기기에서만 쓸 수 있다 (stock.py).
 NEXT = {'erase': '1. 순정 OS가 켜진 테이블TV에 USB 메모리를 꽂으세요.\n'
                  '2. 테이블TV 화면의 안내를 따르세요.\n\n'
@@ -32,7 +30,7 @@ class App:
         self.root, self.events = root, queue.Queue()
         self.release, self.disks, self.busy, self.made = None, [], False, False
         self.latest, self.tags, self.asked = None, [], 0        # 최신 정식 버전, 고를 수 있는 버전, 릴리스를 물은 횟수
-        self.scanning, self.extras = False, {}      # 고른 파일: {이름: (파일 이름, 넣을 것)}
+        self.scanning, self.extras = False, {name: tk.BooleanVar(root) for name, _ in EXTRAS}
         self.pick = tk.StringVar()
         root.title('테이블TV 설치 USB 만들기')
         root.resizable(False, False)
@@ -95,7 +93,8 @@ class App:
                 return
             self.release = release
             self.latest = self.latest or release['version']
-            self.version['text'] = '받을 크기 %.1f GB' % (core.total(release) / 1e9)
+            self.tags += [version for version in release.get('others', ()) if version not in self.tags]
+            self.version['text'] = '받을 크기 %.1f GB' % (core.download_size(release) / 1e9)
             self.fill_chooser()
             self.refresh_button()
         self.work(lambda: core.load_release(tag), done)
@@ -105,11 +104,11 @@ class App:
         self.ask_release(tag)
 
     def got_tags(self, tags, error):
-        self.tags = tags or []
+        self.tags = (tags or []) + [tag for tag in self.tags if tag not in (tags or [])]
         self.fill_chooser()
 
     def name_release(self, tag):
-        return core.title(tag) + (' (최신 정식 버전)' if tag == self.latest else '')
+        return core.title(tag) + (' (최신)' if tag.split('-')[0] == self.latest else '')
 
     def fill_chooser(self):
         if not self.latest:
@@ -178,38 +177,16 @@ class App:
         ttk.Label(self.rows, text='USB 메모리를 찾고 있어요').grid(sticky='w')
         extras = ttk.Frame(self.body)
         extras.grid(sticky='ew', pady=(20, 0))
-        extras.columnconfigure(0, weight=1)
-        ttk.Label(extras, text='같이 설치할 파일 (선택)').grid(sticky='w', columnspan=2)
-        for row, (name, about, pattern, load) in enumerate(EXTRAS, 1):
-            chosen = self.extras.get(name)
-            words = '%s: %s' % (name, chosen[0] if chosen else about)
-            ttk.Label(extras, text=words, wraplength=WIDTH - 120, justify='left').grid(row=row, column=0, sticky='w', pady=(8, 0))
-            command = (lambda name=name: self.drop_extra(name)) if chosen else (lambda row=row: self.pick_extra(*EXTRAS[row - 1]))
-            ttk.Button(extras, text='빼기' if chosen else '파일 고르기', command=command).grid(row=row, column=1, sticky='e', pady=(8, 0))
+        ttk.Label(extras, text='같이 설치 (선택)').grid(sticky='w')
+        for name, about in EXTRAS:
+            ttk.Checkbutton(extras, text=about, variable=self.extras[name]).grid(sticky='w', pady=(8, 0))
+        ttk.Label(extras, text='이미 넣어서 쓰고 있다면 업데이트할 때도 체크하세요. 체크하지 않으면 빠져요.',
+                  wraplength=WIDTH, justify='left').grid(sticky='w', pady=(8, 0))
         self.go, = self.buttons(('USB 만들기', self.confirm))
         self.refresh_button()
 
-    def drop_extra(self, name):
-        self.extras.pop(name, None)
-        self.show_list()
-
-    def pick_extra(self, name, about, pattern, load):
-        path = filedialog.askopenfilename(parent=self.root, title='%s 파일 고르기' % name, filetypes=[(name, pattern)])
-        if not path:
-            return
-        self.clear('check')
-        self.text('%s 파일을 확인하고 있어요' % name)
-        bar = ttk.Progressbar(self.body, mode='indeterminate', length=WIDTH)
-        bar.grid(sticky='ew', pady=(12, 8))
-        bar.start(20)
-
-        def done(found, error):
-            if error:
-                self.show_message('이 파일은 넣을 수 없어요', error, '돌아가기', self.show_list)
-                return
-            self.extras[name] = (Path(path).name, found)
-            self.show_list()
-        self.work(lambda: load(path), done)
+    def chosen(self):
+        return [name for name, _ in EXTRAS if self.extras[name].get()]
 
     def fill_list(self):
         for child in self.rows.winfo_children():
@@ -234,12 +211,7 @@ class App:
         if not disk:
             return
         self.go.state(['disabled'])
-        release, additions = self.release, [item for _, found in self.extras.values() for item in found]
-
-        def job():
-            core.check_additions(release, additions)
-            return core.plan(disk)
-        self.work(job, lambda task, error: self.show_confirm(disk, task, error))
+        self.work(lambda: core.plan(disk), lambda task, error: self.show_confirm(disk, task, error))
 
     def show_confirm(self, disk, task, error):
         if error:
@@ -261,8 +233,8 @@ class App:
             detail += '\n태블릿 버전이에요. TV 버전에서 바꾸려면 처음부터 설치해야 해서 테이블TV의 앱과 데이터가 지워져요.'
         if core.is_debug(self.release['version']):
             detail += '\n디버그 버전이에요. 개발과 문제 확인용이라 평소에는 정식 버전을 쓰세요.'
-        if self.extras:
-            detail += '\n같이 설치: %s' % ', '.join(name for name, *_ in EXTRAS if name in self.extras)
+        if self.chosen():
+            detail += '\n같이 설치: %s' % ', '.join(about.split(' (')[0] for name, about in EXTRAS if name in self.chosen())
         ttk.Label(self.body, text=title, font=('TkDefaultFont', 14, 'bold'), wraplength=WIDTH).grid(sticky='w')
         self.text(detail, pady=(8, 0))
         cancel, _ = self.buttons(('취소', self.show_list), (action, lambda: self.start(disk, task)))
@@ -285,8 +257,8 @@ class App:
         self.awake = None
         if sys.platform == 'darwin':
             self.awake = subprocess.Popen(['/usr/bin/caffeinate', '-i'])
-        additions = [item for _, found in self.extras.values() for item in found]
-        self.work(lambda: core.make(disk, task, self.release, report, additions), self.finish)
+        extras = self.chosen()
+        self.work(lambda: core.make(disk, task, self.release, report, extras=extras), self.finish)
 
     def progress(self, label, value):
         if self.screen != 'work':

@@ -23,6 +23,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 TEMP = pathlib.Path(tempfile.mkdtemp(prefix='kttv-usb-test.'))
 os.environ['KTTV_USB_TEMP'] = str(TEMP / 'cache')
+import pack  # noqa: E402
 from kttv_usb import core, disks, stock  # noqa: E402
 
 
@@ -50,6 +51,27 @@ def publish(version, seed):
     Server.files = {pathlib.Path(path).name: data for path, data in contents.items()}
     Server.files['release.json'] = json.dumps({'version': version, 'files': [
         {'path': path, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for path, data in contents.items()]}).encode()
+    Server.asked.clear()
+    return contents
+
+
+def publish_zips(tag, *kinds):
+    """ZIP으로 묶인 가짜 릴리스. 빌드마다 내용이 다르다. {빌드의 이름: 내용}을 돌려준다."""
+    contents, builds, files = {}, {}, {}
+    for kind in kinds:
+        name = tag + kind
+        data = contents[name] = publish(name, name)
+        folder = TEMP / 'zip' / name
+        for path, body in data.items():
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_bytes(body)
+        target = TEMP / core.zip_name(name)
+        pack.make_zip(folder, core.PATHS, target)
+        body = target.read_bytes()
+        files[target.name] = body
+        builds[name] = {'system': 'x', 'files': json.loads(Server.files['release.json'])['files'],
+                        'zip': {'name': target.name, 'size': len(body), 'sha256': hashlib.sha256(body).hexdigest()}}
+    Server.files = {**files, 'release.json': json.dumps({'version': tag, 'builds': builds}).encode()}
     Server.asked.clear()
     return contents
 
@@ -215,7 +237,9 @@ class MakeTest(unittest.TestCase):
         publish('1.0.2-debug', 'a')
         here = os.environ['KTTV_USB_BASE']
         row = lambda tag, draft=False, name='release.json': {'tag_name': tag, 'draft': draft, 'assets': [{'name': name}]}
-        rows = [row('1.0.2-debug'), row('1.0.2'), row('1.0.3', draft=True), row('067.1-x'), row('1.0.1', name='other'), row('1.0.0-tablet'), row('1.0.0')]
+        rows = [row('1.0.2-debug'), row('1.0.2'), row('1.0.3', draft=True), row('067.1-x'), row('1.0.1', name='other'), row('1.0.0-tablet'), row('1.0.0'),
+                {'tag_name': '1.0.4', 'draft': False, 'assets': [{'name': name} for name in (
+                    'release.json', 'TabletOS-1.0.4-debug.zip', 'TVOS-1.0.4.zip', 'TabletOS-1.0.4.zip', 'TVOS-1.0.4-debug.zip', 'TVOS-9.9.9.zip')]}]
         real, asked = core._open, []
 
         def fake(url, start=0):
@@ -229,7 +253,8 @@ class MakeTest(unittest.TestCase):
         del os.environ['KTTV_USB_BASE']
         core._open = fake
         try:
-            self.assertEqual(core.list_releases(), ['1.0.2-debug', '1.0.2', '1.0.0-tablet', '1.0.0'])
+            self.assertEqual(core.list_releases(), ['1.0.2-debug', '1.0.2', '1.0.0', '1.0.4', '1.0.4-tablet', '1.0.4-debug', '1.0.4-tablet-debug'])
+            self.assertEqual(core.TAGS['1.0.4-tablet-debug'], '1.0.4')
             self.assertEqual(asked, ['https://api.github.com/repos/a/b/releases?per_page=100'])
             found = core.load_release('1.0.2-debug')
             self.assertEqual(asked[-1], 'https://github.com/a/b/releases/download/1.0.2-debug/release.json')
@@ -245,6 +270,67 @@ class MakeTest(unittest.TestCase):
             os.environ['KTTV_USB_BASE'] = here
             del sys.modules['kttv_usb._base']
         self.assertEqual(core.list_releases(), [])
+
+    def test_zip(self):
+        """ZIP 하나를 받아 풀어서 만든다. 고른 빌드의 것만 받고, 끊기면 이어서 받고, 끝나면 ZIP을 지운다."""
+        contents = publish_zips('1.0.4', '', '-tablet')
+        release = core.load_release()
+        self.assertEqual((release['version'], release['others']), ('1.0.4', ['1.0.4-tablet']))
+        self.assertLess(core.total(release), core.download_size(release) + (1 << 20))
+        name = 'TabletOS-1.0.4.zip'
+        folder = TEMP / 'cache/images/1.0.4-tablet'
+        folder.mkdir(parents=True)
+        (folder / (name + '.part')).write_bytes(Server.files[name][:5000])
+        self.log = []
+        self.assertTrue(core.make(self.disk(), 'erase', core.load_release('1.0.4-tablet'), lambda *row: self.log.append(row)))
+        self.assertEqual([row for row in Server.asked if row[0] != 'release.json'], [(name, 5000)])
+        self.assertTrue(all(row[1] is None or 0 <= row[1] <= 1 for row in self.log))
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), sorted(pathlib.Path(path).name for path in core.PATHS))
+        self.check(contents['1.0.4-tablet'])
+        Server.asked.clear()
+        core.download(core.load_release('1.0.4-tablet'))        # 이미 풀어 둔 것은 다시 받지 않는다
+        self.assertEqual([row for row in Server.asked if row[0] != 'release.json'], [])
+        with self.assertRaisesRegex(core.DiskError, '없어요'):
+            core.load_release('1.0.4-debug')
+
+    def test_extras(self):
+        """고른 것만 정해진 곳에서 받고, 태블릿 버전이면 태블릿용을 받는다. 다시 만들 때는 받아 둔 것을 쓴다."""
+        real = core.addons.SOURCES, core.addons.load_gapps, core.addons.load_widevine
+        here = os.environ['KTTV_USB_BASE']
+        Server.files = {name: name.encode() * 1000 for name in ('gapps', 'gapps-tablet', 'widevine')}
+        core.addons.SOURCES = {name: {'title': name, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'url': here + '/' + name}
+                               for name, data in Server.files.items()}
+        core.addons.load_gapps = core.addons.load_widevine = lambda path: [path.name]
+        Server.asked.clear()
+        log = []
+        try:
+            self.assertEqual(core.load_extras([], False, lambda *row: log.append(row)), [])
+            self.assertEqual(core.load_extras(['gapps', 'widevine'], False, lambda *row: log.append(row)), ['gapps', 'widevine'])
+            self.assertEqual(core.load_extras(['gapps', 'widevine'], True, lambda *row: log.append(row)), ['gapps-tablet', 'widevine'])
+            self.assertEqual(Server.asked, [('gapps', 0), ('widevine', 0), ('gapps-tablet', 0)])
+            self.assertTrue(all(0 <= row[1] <= 1 for row in log))
+            Server.files['gapps'] = b'x' * 5000
+            shutil.rmtree(TEMP / 'cache/extras')
+            with self.assertRaisesRegex(core.DiskError, '릴리스와 달라요'):
+                core.load_extras(['gapps'], False, lambda *row: None)
+        finally:
+            core.addons.SOURCES, core.addons.load_gapps, core.addons.load_widevine = real
+
+    def test_bad_zip(self):
+        """받은 ZIP이나 그 안의 파일이 릴리스 정보와 다르면 쓰지 않는다."""
+        publish_zips('1.0.4', '')
+        good = json.loads(Server.files['release.json'])
+        name = 'TVOS-1.0.4.zip'
+        body = Server.files[name]
+        Server.files[name] = body[:-1] + b'x'
+        with self.assertRaisesRegex(core.DiskError, '받은 TVOS-1.0.4.zip'):
+            core.download(core.load_release())
+        Server.files[name] = body
+        good['builds']['1.0.4']['files'][0]['sha256'] = '0' * 64
+        Server.files['release.json'] = json.dumps(good).encode()
+        with self.assertRaisesRegex(core.DiskError, 'ZIP에 든 system.img'):
+            core.download(core.load_release())
+        self.assertFalse((TEMP / 'cache/images/1.0.4/system.img').exists())
 
     def test_backup_on_gpt(self):
         root = self.format('GPTFormat')

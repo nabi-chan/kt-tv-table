@@ -10,6 +10,8 @@ import re
 import shutil
 import tempfile
 import urllib.request
+import zipfile
+import zlib
 from pathlib import Path
 
 from . import addons, disks, stock
@@ -37,15 +39,37 @@ def _open(url, start=0):
     return urllib.request.urlopen(request, timeout=30)
 
 
+# 릴리스 하나에 여러 빌드가 들어 있다. 빌드의 이름은 1.0.3, 1.0.3-debug, 1.0.3-tablet, 1.0.3-tablet-debug이고, ZIP 이름은 아래와 같다.
+# 1.0.2까지는 빌드마다 릴리스가 따로 있고 ZIP이 없다. 그때는 태그가 빌드의 이름이다.
+ZIP = re.compile(r'(TVOS|TabletOS)-(\d+\.\d+\.\d+)(-debug)?\.zip')
+TAGS = {}       # 빌드의 이름 → 그것이 든 릴리스의 태그. list_releases와 load_release가 채운다
+
+
+def zip_name(version):
+    return '%s-%s%s.zip' % ('TabletOS' if is_tablet(version) else 'TVOS', version.split('-')[0], '-debug' if is_debug(version) else '')
+
+
+def _order(version):
+    return is_tablet(version) + 2 * is_debug(version)
+
+
 def list_releases():
-    """고를 수 있는 다른 릴리스의 태그. 새것부터 나온다. 최신 정식 릴리스를 받는 데는 필요 없으므로 실패하면 빈 목록이다."""
+    """고를 수 있는 빌드의 이름. 새 릴리스부터 나온다. 최신 정식 버전을 받는 데는 필요 없으므로 실패하면 빈 목록이다."""
     match = re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+)/releases/latest/download', base_url())
     if not match:
         return []
     try:
+        found = []
         with _open('https://api.github.com/repos/%s/releases?per_page=100' % match.group(1)) as stream:
-            return [row['tag_name'] for row in json.load(stream) if re.fullmatch(r'\d+\.\d+\.\d+(-tablet)?(-debug)?', row['tag_name'])
-                    and not row['draft'] and any(asset['name'] == 'release.json' for asset in row['assets'])]
+            for row in json.load(stream):
+                tag, names = row['tag_name'], [asset['name'] for asset in row['assets']]
+                if row['draft'] or 'release.json' not in names or not re.fullmatch(r'\d+\.\d+\.\d+(-debug)?', tag):
+                    continue
+                zips = [zip.groups() for zip in map(ZIP.fullmatch, names) if zip and zip.group(2) == tag]
+                builds = [number + ('-tablet' if kind == 'TabletOS' else '') + (debug or '') for kind, number, debug in zips] or [tag]
+                TAGS.update(dict.fromkeys(builds, tag))
+                found += sorted(builds, key=_order)
+        return found
     except (OSError, ValueError, KeyError, TypeError):
         return []
 
@@ -55,7 +79,7 @@ def is_debug(version):
 
 
 def title(version):
-    """사람에게 보일 이름. 1.0.3은 TVOS 1.0.3, 1.0.0-tablet-debug는 TabletOS 1.0.0 디버그다."""
+    """사람에게 보일 이름. 1.0.3은 TVOS 1.0.3, 1.0.3-tablet-debug는 TabletOS 1.0.3 디버그다."""
     return ('TabletOS ' if is_tablet(version) else 'TVOS ') + version.split('-')[0] + (' 디버그' if is_debug(version) else '')
 
 
@@ -70,20 +94,27 @@ def check_additions(release, additions):
         raise DiskError(addons.WRONG[tablet])
 
 
-def load_release(tag=None):
-    """릴리스 정보를 읽는다. tag가 없으면 최신 정식 릴리스다 (디버그 버전은 GitHub의 최신 릴리스가 되지 않는다)."""
+def load_release(version=None):
+    """빌드 하나의 정보를 읽는다. version이 없으면 최신 릴리스의 TVOS 정식 버전이다. 'others'는 같은 릴리스에 든 다른 빌드의 이름이다."""
     url = base_url()
-    if tag:
-        url = url.removesuffix('/latest/download') + '/download/' + tag
+    if version:
+        url = url.removesuffix('/latest/download') + '/download/' + TAGS.get(version, version)
     try:
         with _open(url + '/release.json') as stream:
             release = json.load(stream)
     except (OSError, ValueError) as error:
         raise DiskError('릴리스 정보를 받지 못했어요. 인터넷 연결을 확인하세요.\n%s' % error)
+    builds = release.pop('builds', None)
+    if builds:
+        TAGS.update(dict.fromkeys(builds, release['version']))
+        chosen = version or release['version']
+        if chosen not in builds:
+            raise DiskError('이 릴리스에는 고른 버전(%s)이 없어요.' % chosen)
+        release = {**release, **builds[chosen], 'version': chosen, 'others': sorted(set(builds) - {chosen}, key=_order)}
     if sorted(item['path'] for item in release['files']) != sorted(PATHS):
         raise DiskError('이 릴리스는 지금 도구와 맞지 않아요. 도구를 다시 받아 주세요.')
-    if tag and release['version'] != tag:
-        raise DiskError('받은 릴리스 정보가 고른 버전(%s)과 달라요.' % tag)
+    if version and release['version'] != version:
+        raise DiskError('받은 릴리스 정보가 고른 버전(%s)과 달라요.' % version)
     release['files'].sort(key=lambda item: PATHS.index(item['path']))
     # 파일은 그 버전에 고정된 주소에서 받는다. 받는 사이에 새 릴리스가 올라와도 두 버전이 섞이지 않는다.
     if os.environ.get('KTTV_USB_BASE') or not release.get('base'):
@@ -93,6 +124,34 @@ def load_release(tag=None):
 
 def total(release):
     return sum(item['size'] for item in release['files'])
+
+
+def load_extras(names, tablet, report):
+    """고른 것을 원래 올라와 있는 곳에서 받아 넣을 파일의 목록으로 바꾼다. 버전과 SHA-256이 정해져 있다 (addons.SOURCES)."""
+    found = []
+    for name in names:
+        item = addons.SOURCES['gapps-tablet' if name == 'gapps' and tablet else name]
+        path = CACHE / 'extras' / item['url'].rsplit('/', 1)[-1]
+        label = '%s을 받고 있어요' % item['title']
+        report(label, 0)
+        if not _good(path, item):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(path.parent).free < item['size'] + (200 << 20):
+                raise DiskError('컴퓨터의 저장 공간이 부족해요. %.1f GB를 비워 주세요.' % ((item['size'] + (200 << 20)) / 1e9))
+            path.unlink(missing_ok=True)
+            done = 0
+
+            def step(count):
+                nonlocal done
+                done += count
+                report(label, min(done / item['size'], 1))
+            _fetch(item['url'], path, item, step)
+        found += (addons.load_gapps if name == 'gapps' else addons.load_widevine)(path)
+    return found
+
+
+def download_size(release):
+    return release['zip']['size'] if release.get('zip') else total(release)
 
 
 def digest(path, step=lambda size: None):
@@ -108,47 +167,88 @@ def _cached(release, item):
     return CACHE / 'images' / release['version'] / Path(item['path']).name
 
 
+def _good(path, item):
+    return path.exists() and path.stat().st_size == item['size'] and digest(path) == item['sha256']
+
+
+def _fetch(url, path, item, step):
+    """파일 하나를 받는다. 끊기면 다음에 이어서 받는다."""
+    part = path.with_name(path.name + '.part')
+    have = part.stat().st_size if part.exists() else 0
+    if have >= item['size']:
+        part.unlink()
+        have = 0
+    try:
+        with _open(url, have) as source:
+            if have and getattr(source, 'status', None) != 206:
+                have = 0        # 서버가 이어받기를 모른다. 처음부터 받는다
+            step(have)
+            with open(part, 'ab' if have else 'wb') as target:
+                while have < item['size'] and (data := source.read(min(CHUNK, item['size'] - have))):
+                    target.write(data)
+                    have += len(data)
+                    step(len(data))
+    except OSError as error:
+        raise DiskError('%s을(를) 받다가 끊겼어요. 다시 누르면 이어서 받아요.\n%s' % (path.name, error))
+    if have != item['size']:
+        raise DiskError('%s을(를) 받다가 끊겼어요. 다시 누르면 이어서 받아요.' % path.name)
+    if digest(part) != item['sha256']:
+        part.unlink()
+        raise DiskError('받은 %s이(가) 릴리스와 달라요. 다시 눌러 새로 받아 주세요.' % path.name)
+    part.replace(path)
+
+
+def _unzip(release, archive):
+    """ZIP에서 정해진 파일만 꺼낸다. 크기와 SHA-256이 릴리스 정보와 같아야 한다."""
+    try:
+        with zipfile.ZipFile(archive) as source:
+            for item in release['files']:
+                path, sha, size = _cached(release, item), hashlib.sha256(), 0
+                part = path.with_name(path.name + '.part')
+                with source.open(item['path']) as stream, open(part, 'wb') as target:
+                    while size <= item['size'] and (data := stream.read(CHUNK)):
+                        target.write(data)
+                        sha.update(data)
+                        size += len(data)
+                if size != item['size'] or sha.hexdigest() != item['sha256']:
+                    raise DiskError('ZIP에 든 %s이(가) 릴리스와 달라요.' % path.name)
+                part.replace(path)
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, zlib.error) as error:
+        raise DiskError('받은 ZIP을 풀지 못했어요. 저장 공간을 확인하고 다시 해 주세요.\n%s' % error)
+
+
 def download(release, step=lambda size: None):
-    """파일을 임시 폴더에 받는다. 끊기면 다음에 이어서 받는다."""
-    todo = 0
-    for item in release['files']:
-        path = _cached(release, item)
-        if not (path.exists() and path.stat().st_size == item['size']):
-            todo += item['size']
+    """파일을 임시 폴더에 받는다. ZIP이면 받아서 풀고 ZIP은 지운다. step은 download_size만큼 센다."""
     folder = CACHE / 'images' / release['version']
     folder.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(folder).free < todo + (200 << 20):
-        raise DiskError('컴퓨터의 저장 공간이 부족해요. %.1f GB를 비워 주세요.' % ((todo + (200 << 20)) / 1e9))
+    pack = release.get('zip')
+    if pack:
+        if all(_good(_cached(release, item), item) for item in release['files']):
+            return step(pack['size'])
+        path = folder / pack['name']
+        need = total(release) + (0 if path.exists() and path.stat().st_size == pack['size'] else pack['size'])
+    else:
+        need = sum(item['size'] for item in release['files']
+                   if not (_cached(release, item).exists() and _cached(release, item).stat().st_size == item['size']))
+    if shutil.disk_usage(folder).free < need + (200 << 20):
+        raise DiskError('컴퓨터의 저장 공간이 부족해요. %.1f GB를 비워 주세요.' % ((need + (200 << 20)) / 1e9))
+    base = release['base'].rstrip('/') + '/'
+    if pack:
+        if _good(path, pack):
+            step(pack['size'])
+        else:
+            path.unlink(missing_ok=True)
+            _fetch(base + pack['name'], path, pack, step)
+        _unzip(release, path)
+        path.unlink()
+        return
     for item in release['files']:
         path = _cached(release, item)
-        if path.exists() and path.stat().st_size == item['size'] and digest(path) == item['sha256']:
+        if _good(path, item):
             step(item['size'])
-            continue
-        path.unlink(missing_ok=True)
-        part = path.with_name(path.name + '.part')
-        have = part.stat().st_size if part.exists() else 0
-        if have >= item['size']:
-            part.unlink()
-            have = 0
-        url = release['base'].rstrip('/') + '/' + path.name
-        try:
-            with _open(url, have) as source:
-                if have and getattr(source, 'status', None) != 206:
-                    have = 0        # 서버가 이어받기를 모른다. 처음부터 받는다
-                step(have)
-                with open(part, 'ab' if have else 'wb') as target:
-                    while have < item['size'] and (data := source.read(min(CHUNK, item['size'] - have))):
-                        target.write(data)
-                        have += len(data)
-                        step(len(data))
-        except OSError as error:
-            raise DiskError('%s을(를) 받다가 끊겼어요. 다시 누르면 이어서 받아요.\n%s' % (path.name, error))
-        if have != item['size']:
-            raise DiskError('%s을(를) 받다가 끊겼어요. 다시 누르면 이어서 받아요.' % path.name)
-        if digest(part) != item['sha256']:
-            part.unlink()
-            raise DiskError('받은 %s이(가) 릴리스와 달라요. 다시 눌러 새로 받아 주세요.' % path.name)
-        part.replace(path)
+        else:
+            path.unlink(missing_ok=True)
+            _fetch(base + path.name, path, item, step)
 
 
 def clear_images():
@@ -221,10 +321,10 @@ def fill_stock(release, pieces):
     return {**release, 'files': files}, {path: lambda data=data: [data] for path, data in new.items()}
 
 
-def make(disk, expected, release, report, additions=()):
+def make(disk, expected, release, report, additions=(), extras=()):
     """USB를 만든다. expected는 사용자가 확인한 할 일이다. report(단계 이름, 0~1 또는 None)를 부른다.
-    additions는 사용자가 고른 GApps와 Widevine이다 (addons.load_gapps, addons.load_widevine)."""
-    size = total(release)
+    extras는 같이 설치할 것의 이름이다('gapps', 'widevine'). additions로 넣을 파일을 직접 줄 수도 있다 (시험용)."""
+    size = download_size(release)
     changed = {}
 
     def progress(label):
@@ -238,11 +338,12 @@ def make(disk, expected, release, report, additions=()):
         return step
 
     download(release, progress('설치 파일을 받고 있어요'))
+    additions = [*additions, *load_extras(extras, is_tablet(release['version']), report)]
     if additions:
         words = '고른 파일을 시스템에 넣고 있어요'
         report(words, 0)
         release, changed = add_files(release, additions, lambda part: report(words, min(part, 1)))
-        size = total(release)
+    size = total(release)
     disk = disks.find(disk)
     if plan(disk) != expected:
         raise DiskError('USB 메모리의 내용이 바뀌었어요. 다시 골라 주세요.')
