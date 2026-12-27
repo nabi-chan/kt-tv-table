@@ -35,6 +35,8 @@ curl -fsSL https://github.com/nabi-chan/kt-tv-table/releases/latest/download/Ktt
 irm https://github.com/nabi-chan/kt-tv-table/releases/latest/download/KttvUsb.ps1 | iex
 ```
 
+<img src="docs/images/usb-tool.png" alt="USB 만들기 프로그램" width="560">
+
 프로그램은 TVOS의 최신 정식 릴리스를 기본으로 사용하며, 화면 위쪽의 목록에서 다른 릴리스를 선택할 수 있습니다. USB 메모리를 선택하면 설치 파일(약 1 GB)을 내려받아 포맷, 복사, 검증을 차례로 진행합니다. **USB 메모리의 기존 내용은 삭제됩니다.** 단, 순정 백업이 들어 있는 USB는 포맷하지 않고 설치 파일만 교체합니다.
 
 #### 버전 선택
@@ -73,6 +75,8 @@ USB 만들기 프로그램에서 선택하면 아래 출처에서 직접 내려�
 3. **계속**을 누르고 안내에 따라 부팅 설정을 변경합니다. 기기가 자동으로 다시 시작됩니다. **이 단계에서는 전원을 절대 차단하지 마십시오.**
 4. 설치 화면에서 **설치**를 선택합니다. 순정 시스템을 USB에 백업한 후 설치합니다.
 5. 설치가 끝나면 USB 메모리를 분리합니다. 기기가 다시 시작됩니다.
+
+<img src="docs/images/check-app.png" alt="검사를 통과한 확인 앱" width="640">
 
 설치 중 전원이 차단되어도 USB 메모리를 연결한 상태로 전원을 다시 켜면 중단된 지점부터 이어서 진행합니다.
 
