@@ -19,11 +19,21 @@ from .disks import DiskError
 WIDEVINE = 'system/vendor/apex/com.google.android.widevine.nonupdatable.apex'
 WIDEVINE_SHA256 = 'd5f36c0da3d5af782cd580227110b007fd21c3b3c25448af3e67c8652b60d82a'    # 테이블TV에서 확인한 판. 다른 것은 받지 않는다
 GAPPS_BUILD = {'arch': 'arm64', 'version': '37'}        # system.img의 구조와 SDK (Android 17)
-GMS = 'system/product/priv-app/PrebuiltGmsCorePano'
+GMS = 'system/product/priv-app/PrebuiltGmsCorePano'     # TV용 ZIP의 Play 서비스
+GMS_APEX = 'system/product/apex/com.google.android.gmssystem.'  # 태블릿용 ZIP의 Play 서비스. 뒤에 판 이름이 붙는다
+TABLET_UI = 'system/system_ext/priv-app/SystemUI'       # 태블릿 버전의 system.img에만 있다. TV 버전은 TvSystemUI다
 # ZIP의 폴더 → system.img의 폴더
 GAPPS_ROOTS = (('system/product/', 'system/product/'), ('system/system_ext/', 'system/system_ext/'), ('system/system/', 'system/'))
 GAPPS_SKIP = ('system/product/priv-app/SetupWraithPrebuilt/',)      # LineageOS의 설정 마법사를 쓴다. GApps를 넣은 빌드에서도 빠진다
+# 태블릿용 ZIP에서 뺄 것 (Play 스토어와 Play 서비스 위주). 시스템 자리에 다 들어가지 않는다.
+# 앞의 둘은 MindTheGapps 설치 스크립트가 자리가 좁은 기기에서 빼는 것(remove_big_optional_apps)이고, 셋째 줄은 우리가 더 뺀 것이다.
+TABLET_SKIP = tuple('system/product/' + name for name in (
+    'app/GoogleTTS/', 'app/SpeechServicesByGoogle/', 'app/talkback/', 'priv-app/GoogleRestore/',
+    'priv-app/Velvet/', 'priv-app/VelvetTitan/', 'priv-app/Wellbeing/', 'overlay/GmsSetupWizardOverlay.apk',
+    'priv-app/FamilyLinkParentalControls/', 'priv-app/AndroidAutoStub/', 'app/PrebuiltExchange3Google/', 'lib64/libjni_latinimegoogle.so',
+)) + ('system/system_ext/priv-app/SetupWizard/',)
 LAUNCHERS = ('TVLauncher', 'LauncherX')     # full, gtv 판에만 있다
+GAPPS_HELP = 'TV 버전에는 17.0.0-arm64-ATV의 minimal ZIP, 태블릿 버전에는 17.0.0-arm64 ZIP을 골라 주세요.'
 LIMIT = 1600 << 20      # 테이블TV의 system 자리(p19)
 BLOCK = 4096
 CHUNK = 4 << 20
@@ -35,9 +45,10 @@ STRANGE = 'system.img의 형식이 예상과 달라요. 도구를 다시 받아 
 
 
 class Addition:
-    """넣을 파일 하나. read()는 내용을 조각으로 내놓는다. 여러 번 부를 수 있다."""
-    def __init__(self, path, size, read):
-        self.path, self.size, self.read = path, size, read
+    """넣을 파일 하나. read()는 내용을 조각으로 내놓는다. 여러 번 부를 수 있다.
+    tablet은 태블릿 버전용인지(True), TV 버전용인지(False)다. 둘 다에 쓰면 None이다."""
+    def __init__(self, path, size, read, tablet=None):
+        self.path, self.size, self.read, self.tablet = path, size, read, tablet
 
 
 def load_widevine(path):
@@ -67,21 +78,23 @@ def load_gapps(path):
             text = archive.read('build.prop').decode('utf-8', 'replace')
             build = dict(line.split('=', 1) for line in text.splitlines() if '=' in line)
             if any(build.get(key) != value for key, value in GAPPS_BUILD.items()):
-                raise DiskError('이 ZIP은 Android %s, %s용이에요.\n17.0.0-arm64-ATV의 minimal ZIP을 골라 주세요.'
-                                % (build.get('version_nice', '?'), build.get('arch', '?')))
+                raise DiskError('이 ZIP은 Android %s, %s용이에요.\n%s'
+                                % (build.get('version_nice', '?'), build.get('arch', '?'), GAPPS_HELP))
+            tablet = any(name.startswith(GMS_APEX) for name in names)
+            skip = GAPPS_SKIP + (TABLET_SKIP if tablet else ())
             found = []
             for item in archive.infolist():
                 target = next((new + item.filename[len(old):] for old, new in GAPPS_ROOTS if item.filename.startswith(old)), None)
-                if target is None or item.is_dir() or target.startswith(GAPPS_SKIP):
+                if target is None or item.is_dir() or target.startswith(skip):
                     continue
                 parts = target.split('/')
                 if any(part in ('', '.', '..') for part in parts) or '\\' in target or len(parts) < 3:
                     raise DiskError('ZIP에 이상한 파일 이름이 있어요. (%s)' % item.filename)
                 if any(part.startswith(LAUNCHERS) for part in parts):
-                    raise DiskError('이 ZIP은 테이블TV에 맞지 않아요.\n17.0.0-arm64-ATV의 minimal ZIP을 골라 주세요.')
-                found.append(Addition(target, item.file_size, lambda name=item.filename: _member(path, name)))
-            if not any(item.path.startswith(GMS + '/') for item in found):
-                raise DiskError('이 ZIP은 Android TV용이 아니에요.\n17.0.0-arm64-ATV의 minimal ZIP을 골라 주세요.')
+                    raise DiskError('이 ZIP은 테이블TV에 맞지 않아요.\n' + GAPPS_HELP)
+                found.append(Addition(target, item.file_size, lambda name=item.filename: _member(path, name), tablet))
+            if not tablet and not any(item.path.startswith(GMS + '/') for item in found):
+                raise DiskError('이 ZIP에는 Play 서비스가 없어요.\n' + GAPPS_HELP)
             if archive.testzip():
                 raise DiskError('ZIP이 손상됐어요. 다시 받아 주세요.')
             return found
@@ -192,6 +205,9 @@ class Patch:
         self.path = path
         with open(path, 'rb') as stream:
             image = _Image(stream)
+            tablet = _find(image, TABLET_UI) is not None
+            if any(item.tablet not in (None, tablet) for item in additions):
+                raise DiskError(WRONG[tablet])
             folders = self._place(image, additions)
         # 배치: [새 목록들][새 inode들][파일 내용들]
         fresh = [folder for folder in folders if folder.at is None]
@@ -318,20 +334,31 @@ class Patch:
                 yield bytes(BLOCK - size % BLOCK)
 
 
+# 고른 GApps가 받을 릴리스와 맞지 않을 때. 열쇠는 릴리스가 태블릿 버전인지다
+WRONG = {True: '고른 MindTheGapps는 TV용이에요. 태블릿 버전에는 17.0.0-arm64 ZIP을 골라 주세요.',
+         False: '고른 MindTheGapps는 태블릿용이에요. TV 버전에는 17.0.0-arm64-ATV의 minimal ZIP을 골라 주세요.'}
+
+
+def _find(image, path):
+    """경로의 nid. 없으면 None"""
+    nid = image.root
+    for part in path.encode().split(b'/'):
+        row = image.entries(nid).get(part)
+        if row is None:
+            return None
+        nid = row[0]
+    return nid
+
+
 def present(path):
     """배포할 수 없는 것(GApps, Widevine)이 이미 들어 있는가."""
     with open(path, 'rb') as stream:
         image = _Image(stream)
-        for target in (WIDEVINE, GMS):
-            nid = image.root
-            for part in target.encode().split(b'/'):
-                row = image.entries(nid).get(part)
-                if row is None:
-                    break
-                nid = row[0]
-            else:
-                return True
-        return False
+        if any(_find(image, target) is not None for target in (WIDEVINE, GMS)):
+            return True
+        folder, name = GMS_APEX.rsplit('/', 1)
+        nid = _find(image, folder)
+        return nid is not None and any(entry.startswith(name.encode()) for entry in image.entries(nid))
 
 
 def digest(parts, step=lambda size: None):

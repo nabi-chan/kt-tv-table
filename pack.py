@@ -6,7 +6,7 @@
   예: pack.py --tag 1.0.0 usb-dist out/
 
 설치기는 GitHub의 최신 릴리스(releases/latest)를 기본으로 보고, 다른 릴리스도 고를 수 있다. 어떤 파일을 받을지는 그 릴리스의 release.json이 정한다.
-디버그 버전은 GitHub에서 pre-release로 올린다. 그래야 최신 릴리스가 되지 않는다. USB 만들기 프로그램은 넣지 않는다(정식 버전의 것으로 고른다).
+디버그 버전과 태블릿 버전(1.0.0-tablet)은 GitHub에서 pre-release로 올린다. 그래야 최신 릴리스가 되지 않는다. USB 만들기 프로그램은 넣지 않는다(정식 버전의 것으로 고른다).
 
 USB 폴더는 make_usb.py --dist로 만들고 check_dist.py를 통과한 것이어야 한다.
 여기서도 정해진 파일만 있는지, 커널의 제조사 파일(BL31, board.bin) 자리가 비었는지 본다. 개인용 폴더(순정 백업, 로고, GApps용 커널)는 걸린다.
@@ -45,7 +45,7 @@ def main():
     parser.add_argument('out', type=pathlib.Path)
     args = parser.parse_args()
     if args.tag:
-        if not re.fullmatch(r'\d+\.\d+\.\d+(-debug)?', args.tag) or not re.fullmatch(r'[\w.-]+/[\w.-]+', args.repo):
+        if not re.fullmatch(r'\d+\.\d+\.\d+(-tablet)?(-debug)?', args.tag) or not re.fullmatch(r'[\w.-]+/[\w.-]+', args.repo):
             raise SystemExit('태그(1.0.0)나 저장소(계정/이름)가 이상하다: %s %s' % (args.tag, args.repo))
         releases = 'https://github.com/%s/releases' % args.repo
         base, latest = '%s/download/%s' % (releases, args.tag), releases + '/latest/download'
@@ -95,10 +95,10 @@ def main():
         raise SystemExit('버전이 이상하다: %s' % version)
     (args.out / 'release.json').write_text(json.dumps({'version': args.tag or version, 'system': version, 'base': base, 'files': files}, indent=1) + '\n')
 
-    if args.tag and args.tag.endswith('-debug'):
+    if args.tag and '-' in args.tag:
         for path in sorted(args.out.iterdir()):
             print('%12d  %s' % (path.stat().st_size, path.name))
-        print('\n디버그 버전: GitHub에 pre-release로 올릴 것')
+        print('\n디버그·태블릿 버전: GitHub에 pre-release로 올릴 것')
         return
 
     app = args.out / 'kttv-usb.pyz'

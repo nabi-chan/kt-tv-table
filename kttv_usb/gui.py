@@ -12,7 +12,7 @@ from . import addons, core, disks
 
 WIDTH = 520
 # 배포할 수 없어서 들어 있지 않은 것. 사용자가 직접 받은 파일을 고르면 같이 넣는다: 이름, 설명, 파일 종류, 읽는 함수
-EXTRAS = (('MindTheGapps', 'Google Play 등 Google 앱. 17.0.0-arm64-ATV minimal ZIP', '*.zip', addons.load_gapps),
+EXTRAS = (('MindTheGapps', 'Google Play 등 Google 앱. TV 버전은 17.0.0-arm64-ATV minimal, 태블릿 버전은 17.0.0-arm64 ZIP', '*.zip', addons.load_gapps),
           ('Widevine', '보호된 영상 재생(L3). com.google.android.widevine.nonupdatable.apex', '*.apex', addons.load_widevine))
 # 순정 백업이 없는 USB는 확인 앱이 기기의 순정 파일로 완성한다. 그래서 순정 기기에서만 쓸 수 있다 (stock.py).
 NEXT = {'erase': '1. 순정 OS가 켜진 테이블TV에 USB 메모리를 꽂으세요.\n'
@@ -109,7 +109,8 @@ class App:
         self.fill_chooser()
 
     def name_release(self, tag):
-        return tag + (' (최신 정식 버전)' if tag == self.latest else ' (디버그)' if core.is_debug(tag) else '')
+        return tag + (' (최신 정식 버전)' if tag == self.latest else ' (태블릿, 디버그)' if core.is_tablet(tag) and core.is_debug(tag)
+                      else ' (태블릿)' if core.is_tablet(tag) else ' (디버그)' if core.is_debug(tag) else '')
 
     def fill_chooser(self):
         if not self.latest:
@@ -234,11 +235,16 @@ class App:
         if not disk:
             return
         self.go.state(['disabled'])
-        self.work(lambda: core.plan(disk), lambda task, error: self.show_confirm(disk, task, error))
+        release, additions = self.release, [item for _, found in self.extras.values() for item in found]
+
+        def job():
+            core.check_additions(release, additions)
+            return core.plan(disk)
+        self.work(job, lambda task, error: self.show_confirm(disk, task, error))
 
     def show_confirm(self, disk, task, error):
         if error:
-            self.show_message('이 USB 메모리는 쓸 수 없어요', error, '돌아가기', self.show_list)
+            self.show_message('만들 수 없어요', error, '돌아가기', self.show_list)
             return
         self.clear('confirm')
         name = '%s (%s)' % (disk.name, gb(disk.size))
@@ -252,6 +258,9 @@ class App:
         else:
             title, action = '설치 파일만 바꿀게요', '파일 바꾸기'
             detail = '%s에 테이블TV의 순정 백업이 있어요. 백업은 그대로 두고 설치 파일만 버전 %s로 바꿔요.' % (name, self.release['version'])
+        if core.is_tablet(self.release['version']):
+            detail += ('\n태블릿 버전(%s)이에요. TV 버전에서 바꾸려면 처음부터 설치해야 해서 테이블TV의 앱과 데이터가 지워져요.'
+                       % self.release['version'])
         if core.is_debug(self.release['version']):
             detail += '\n디버그 버전(%s)이에요. 개발과 문제 확인용이라 평소에는 정식 버전을 쓰세요.' % self.release['version']
         if self.extras:

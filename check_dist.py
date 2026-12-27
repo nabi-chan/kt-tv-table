@@ -20,7 +20,7 @@ import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 FACTS = dict(re.findall(r'^#define FACT_(\w+) "?([^"\n]+)"?$', (HERE / 'installer/facts.h').read_text(), re.M))
-NAMES = re.compile(r'widevine|com\.google\.android\.(gms|gsf|tv|katniss|feedback)|GmsCore|Phonesky|PrebuiltGms|GoogleServicesFramework|'
+NAMES = re.compile(r'widevine|com\.google\.android\.(gms|gmssystem|gsf|tv|katniss|feedback)|GmsCore|Phonesky|PrebuiltGms|GoogleServicesFramework|'
                    r'AndroidMediaShell|AtvRemoteService|kttv/bootanim\.bin', re.I)
 KNOWN = {
     'fa1af283d3dab5ad8aa0d7643233002d90a771a76f34207a1e193663b7f0fb4e': 'KT 부팅 화면 (bootanim.bin)',

@@ -44,7 +44,7 @@ def list_releases():
         return []
     try:
         with _open('https://api.github.com/repos/%s/releases?per_page=100' % match.group(1)) as stream:
-            return [row['tag_name'] for row in json.load(stream) if re.fullmatch(r'\d+\.\d+\.\d+(-debug)?', row['tag_name'])
+            return [row['tag_name'] for row in json.load(stream) if re.fullmatch(r'\d+\.\d+\.\d+(-tablet)?(-debug)?', row['tag_name'])
                     and not row['draft'] and any(asset['name'] == 'release.json' for asset in row['assets'])]
     except (OSError, ValueError, KeyError, TypeError):
         return []
@@ -52,6 +52,17 @@ def list_releases():
 
 def is_debug(version):
     return version.endswith('-debug')
+
+
+def is_tablet(version):
+    return '-tablet' in version
+
+
+def check_additions(release, additions):
+    """고른 GApps가 릴리스의 종류와 맞는지. 받기 전에 이름으로 먼저 보고, 넣을 때 이미지로 다시 본다 (addons.Patch)."""
+    tablet = is_tablet(release['version'])
+    if any(item.tablet not in (None, tablet) for item in additions):
+        raise DiskError(addons.WRONG[tablet])
 
 
 def load_release(tag=None):

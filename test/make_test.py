@@ -215,7 +215,7 @@ class MakeTest(unittest.TestCase):
         publish('1.0.2-debug', 'a')
         here = os.environ['KTTV_USB_BASE']
         row = lambda tag, draft=False, name='release.json': {'tag_name': tag, 'draft': draft, 'assets': [{'name': name}]}
-        rows = [row('1.0.2-debug'), row('1.0.2'), row('1.0.3', draft=True), row('067.1-x'), row('1.0.1', name='other'), row('1.0.0')]
+        rows = [row('1.0.2-debug'), row('1.0.2'), row('1.0.3', draft=True), row('067.1-x'), row('1.0.1', name='other'), row('1.0.0-tablet'), row('1.0.0')]
         real, asked = core._open, []
 
         def fake(url, start=0):
@@ -229,7 +229,7 @@ class MakeTest(unittest.TestCase):
         del os.environ['KTTV_USB_BASE']
         core._open = fake
         try:
-            self.assertEqual(core.list_releases(), ['1.0.2-debug', '1.0.2', '1.0.0'])
+            self.assertEqual(core.list_releases(), ['1.0.2-debug', '1.0.2', '1.0.0-tablet', '1.0.0'])
             self.assertEqual(asked, ['https://api.github.com/repos/a/b/releases?per_page=100'])
             found = core.load_release('1.0.2-debug')
             self.assertEqual(asked[-1], 'https://github.com/a/b/releases/download/1.0.2-debug/release.json')

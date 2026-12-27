@@ -164,6 +164,36 @@ class AddonsTest(unittest.TestCase):
             compare(self, before, tree(target), found)
             self.assertTrue(addons.present(target))
 
+    def test_tablet(self):
+        """태블릿용 ZIP은 필요한 것만 넣고, TV용과 서로 섞이지 않는다."""
+        path = self.root / 'tablet.zip'
+        names = ['system/product/apex/com.google.android.gmssystem.x.apex', 'system/product/priv-app/Phonesky/Phonesky.apk',
+                 'system/system_ext/priv-app/GoogleServicesFramework/G.apk', 'system/product/etc/init/gapps.rc']
+        with zipfile.ZipFile(path, 'w') as archive:
+            archive.writestr('build.prop', 'arch=arm64\nversion=37\n')
+            for name in ['META-INF/com/google/android/update-binary', 'system/product/priv-app/Velvet/V.apk', 'system/product/app/talkback/t.apk',
+                         'system/system_ext/priv-app/SetupWizard/S.apk', 'system/product/priv-app/AndroidAutoStub/A.apk', *names]:
+                archive.writestr(name, name)
+        found, tv = addons.load_gapps(path), addons.load_gapps(self.zip())
+        self.assertEqual(sorted(item.path for item in found), sorted(names))
+        image = self.image()
+        with self.assertRaisesRegex(addons.DiskError, '태블릿용이에요'):
+            addons.Patch(image, found)
+        core.check_additions({'version': '1.0.0-debug'}, tv)
+        core.check_additions({'version': '1.0.0-tablet-debug'}, found)
+        for version, wrong in (('1.0.0', found), ('1.0.0-tablet', tv)):
+            with self.assertRaises(addons.DiskError):
+                core.check_additions({'version': version}, wrong)
+        ui = addons.Addition(addons.TABLET_UI + '/SystemUI.apk', 1, lambda: [b'x'])
+        tablet, target = self.root / 'tablet.img', self.root / 'new.img'
+        write(image, [ui], tablet)
+        with self.assertRaisesRegex(addons.DiskError, 'TV용이에요'):
+            addons.Patch(tablet, tv)
+        before = tree(tablet)
+        write(tablet, found, target)
+        compare(self, before, tree(target), found)
+        self.assertEqual((addons.present(tablet), addons.present(target)), (False, True))
+
     def test_refuses_files(self):
         with self.assertRaisesRegex(addons.DiskError, '확인한 Widevine'):
             path = self.root / 'other.apex'
@@ -171,7 +201,7 @@ class AddonsTest(unittest.TestCase):
             addons.load_widevine(path)
         for options, words in (
                 ({'build': 'arch=arm\nversion=37\n'}, 'arm용'), ({'build': 'arch=arm64\nversion=36\nversion_nice=16.0.0\n'}, 'Android 16'),
-                ({'gms': False}, 'Android TV용이 아니'), ({'more': ['system/product/priv-app/TVLauncher/TVLauncher.apk']}, '맞지 않'),
+                ({'gms': False}, 'Play 서비스가 없'), ({'more': ['system/product/priv-app/TVLauncher/TVLauncher.apk']}, '맞지 않'),
                 ({'more': ['system/product/../../etc/passwd']}, '이상한 파일 이름'), ({'more': ['system/product/top']}, None)):
             if words:
                 with self.assertRaisesRegex(addons.DiskError, words):
