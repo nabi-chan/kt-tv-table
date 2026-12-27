@@ -6,6 +6,7 @@
 """
 import hashlib
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -208,6 +209,42 @@ class MakeTest(unittest.TestCase):
             os.environ['KTTV_USB_BASE'] = here
             del sys.modules['kttv_usb._base']
         self.assertEqual({path.rsplit('/', 1)[0] for path in Server.paths}, {'/download/1'})
+
+    def test_choose_release(self):
+        """목록에서 정식·디버그 버전만 추리고, 고른 버전의 주소에서 받는다."""
+        publish('1.0.2-debug', 'a')
+        here = os.environ['KTTV_USB_BASE']
+        row = lambda tag, draft=False, name='release.json': {'tag_name': tag, 'draft': draft, 'assets': [{'name': name}]}
+        rows = [row('1.0.2-debug'), row('1.0.2'), row('1.0.3', draft=True), row('067.1-x'), row('1.0.1', name='other'), row('1.0.0')]
+        real, asked = core._open, []
+
+        def fake(url, start=0):
+            asked.append(url)
+            if url.startswith('https://api.github.com/'):
+                return io.BytesIO(json.dumps(rows).encode())
+            return real(url.replace('https://github.com', here), start)
+        module = types.ModuleType('kttv_usb._base')
+        module.BASE = 'https://github.com/a/b/releases/latest/download'
+        sys.modules['kttv_usb._base'] = module
+        del os.environ['KTTV_USB_BASE']
+        core._open = fake
+        try:
+            self.assertEqual(core.list_releases(), ['1.0.2-debug', '1.0.2', '1.0.0'])
+            self.assertEqual(asked, ['https://api.github.com/repos/a/b/releases?per_page=100'])
+            found = core.load_release('1.0.2-debug')
+            self.assertEqual(asked[-1], 'https://github.com/a/b/releases/download/1.0.2-debug/release.json')
+            self.assertEqual(found['base'], 'https://github.com/a/b/releases/download/1.0.2-debug')
+            with self.assertRaisesRegex(core.DiskError, '달라요'):
+                core.load_release('1.0.0')
+            rows[:] = [{}]
+            self.assertEqual(core.list_releases(), [])
+            core._open = lambda url, start=0: (_ for _ in ()).throw(OSError('limit'))
+            self.assertEqual(core.list_releases(), [])
+        finally:
+            core._open = real
+            os.environ['KTTV_USB_BASE'] = here
+            del sys.modules['kttv_usb._base']
+        self.assertEqual(core.list_releases(), [])
 
     def test_backup_on_gpt(self):
         root = self.format('GPTFormat')

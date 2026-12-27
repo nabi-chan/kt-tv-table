@@ -31,6 +31,7 @@ class App:
     def __init__(self, root):
         self.root, self.events = root, queue.Queue()
         self.release, self.disks, self.busy, self.made = None, [], False, False
+        self.latest, self.tags, self.asked = None, [], 0        # 최신 정식 버전, 고를 수 있는 버전, 릴리스를 물은 횟수
         self.scanning, self.extras = False, {}      # 고른 파일: {이름: (파일 이름, 넣을 것)}
         self.pick = tk.StringVar()
         root.title('테이블TV 설치 USB 만들기')
@@ -40,13 +41,19 @@ class App:
         self.frame.grid(sticky='nsew')
         self.frame.columnconfigure(0, minsize=WIDTH)
         ttk.Label(self.frame, text='테이블TV 설치 USB 만들기', font=('TkDefaultFont', 18, 'bold')).grid(sticky='w')
-        self.version = ttk.Label(self.frame, text='릴리스를 확인하고 있어요')
-        self.version.grid(sticky='w', pady=(4, 16))
+        row = ttk.Frame(self.frame)
+        row.grid(sticky='w', pady=(4, 16))
+        self.chooser = ttk.Combobox(row, state='disabled', width=24)
+        self.chooser.grid(row=0, column=0, padx=(0, 8))
+        self.chooser.bind('<<ComboboxSelected>>', self.choose_release)
+        self.version = ttk.Label(row)
+        self.version.grid(row=0, column=1)
         self.body = ttk.Frame(self.frame)
         self.body.grid(sticky='ew')
         self.body.columnconfigure(0, weight=1)
         self.show_list()
-        self.work(core.load_release, self.got_release)
+        self.ask_release(None)
+        self.work(core.list_releases, self.got_tags)
         self.scan()
         self.root.after(50, self.pump)
 
@@ -71,19 +78,57 @@ class App:
                 break
         self.root.after(50, self.pump)
 
-    def got_release(self, release, error):
-        self.release = release
-        if error:
-            self.version['text'] = '릴리스를 확인하지 못했어요'
-            self.show_message('시작할 수 없어요', error, '다시 시도', self.retry_release)
-            return
-        self.version['text'] = '버전 %s · 받을 크기 %.1f GB' % (release['version'], core.total(release) / 1e9)
+    # ---- 릴리스 고르기. 기본은 최신 정식 버전이고, 목록을 받지 못해도 그것은 쓸 수 있다.
+    def ask_release(self, tag):
+        self.release = None
+        self.asked += 1
+        asked = self.asked
+        self.version['text'] = '릴리스를 확인하고 있어요'
         self.refresh_button()
 
-    def retry_release(self):
-        self.version['text'] = '릴리스를 확인하고 있어요'
+        def done(release, error):
+            if asked != self.asked:
+                return              # 그 사이에 다른 버전을 골랐다
+            if error:
+                self.version['text'] = '릴리스를 확인하지 못했어요'
+                self.show_message('릴리스를 쓸 수 없어요', error, '다시 시도', lambda: self.retry_release(tag))
+                return
+            self.release = release
+            self.latest = self.latest or release['version']
+            self.version['text'] = '받을 크기 %.1f GB' % (core.total(release) / 1e9)
+            self.fill_chooser()
+            self.refresh_button()
+        self.work(lambda: core.load_release(tag), done)
+
+    def retry_release(self, tag):
         self.show_list()
-        self.work(core.load_release, self.got_release)
+        self.ask_release(tag)
+
+    def got_tags(self, tags, error):
+        self.tags = tags or []
+        self.fill_chooser()
+
+    def name_release(self, tag):
+        return tag + (' (최신 정식 버전)' if tag == self.latest else ' (디버그)' if core.is_debug(tag) else '')
+
+    def fill_chooser(self):
+        if not self.latest:
+            return
+        self.tags = [self.latest] + [tag for tag in self.tags if tag != self.latest]
+        self.chooser['values'] = [self.name_release(tag) for tag in self.tags]
+        if self.release:
+            self.chooser.set(self.name_release(self.release['version']))
+        self.lock_chooser()
+
+    def lock_chooser(self):
+        """목록 화면에서만 바꿀 수 있다. 확인하거나 쓰는 중에 버전이 바뀌면 안 된다."""
+        self.chooser['state'] = 'readonly' if self.screen == 'list' and len(self.tags) > 1 else 'disabled'
+
+    def choose_release(self, event=None):
+        tag = self.tags[self.chooser.current()]
+        self.chooser.selection_clear()
+        if not self.release or tag != self.release['version']:
+            self.ask_release(None if tag == self.latest else tag)
 
     def scan(self):
         """2초마다 USB 목록을 다시 읽는다. 목록 화면일 때만 읽는다."""
@@ -105,6 +150,7 @@ class App:
     # ---- 화면
     def clear(self, screen):
         self.screen = screen
+        self.lock_chooser()
         for child in self.body.winfo_children():
             child.destroy()
 
@@ -206,6 +252,8 @@ class App:
         else:
             title, action = '설치 파일만 바꿀게요', '파일 바꾸기'
             detail = '%s에 테이블TV의 순정 백업이 있어요. 백업은 그대로 두고 설치 파일만 버전 %s로 바꿔요.' % (name, self.release['version'])
+        if core.is_debug(self.release['version']):
+            detail += '\n디버그 버전(%s)이에요. 개발과 문제 확인용이라 평소에는 정식 버전을 쓰세요.' % self.release['version']
         if self.extras:
             detail += '\n같이 설치: %s' % ', '.join(name for name, *_ in EXTRAS if name in self.extras)
         else:

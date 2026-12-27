@@ -6,6 +6,7 @@ USB에 순정 백업(kttv/backup)이 있으면 포맷하지 않고 설치 파일
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import urllib.request
@@ -36,18 +37,41 @@ def _open(url, start=0):
     return urllib.request.urlopen(request, timeout=30)
 
 
-def load_release():
+def list_releases():
+    """고를 수 있는 다른 릴리스의 태그. 새것부터 나온다. 최신 정식 릴리스를 받는 데는 필요 없으므로 실패하면 빈 목록이다."""
+    match = re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+)/releases/latest/download', base_url())
+    if not match:
+        return []
     try:
-        with _open(base_url() + '/release.json') as stream:
+        with _open('https://api.github.com/repos/%s/releases?per_page=100' % match.group(1)) as stream:
+            return [row['tag_name'] for row in json.load(stream) if re.fullmatch(r'\d+\.\d+\.\d+(-debug)?', row['tag_name'])
+                    and not row['draft'] and any(asset['name'] == 'release.json' for asset in row['assets'])]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def is_debug(version):
+    return version.endswith('-debug')
+
+
+def load_release(tag=None):
+    """릴리스 정보를 읽는다. tag가 없으면 최신 정식 릴리스다 (디버그 버전은 GitHub의 최신 릴리스가 되지 않는다)."""
+    url = base_url()
+    if tag:
+        url = url.removesuffix('/latest/download') + '/download/' + tag
+    try:
+        with _open(url + '/release.json') as stream:
             release = json.load(stream)
     except (OSError, ValueError) as error:
         raise DiskError('릴리스 정보를 받지 못했어요. 인터넷 연결을 확인하세요.\n%s' % error)
     if sorted(item['path'] for item in release['files']) != sorted(PATHS):
         raise DiskError('이 릴리스는 지금 도구와 맞지 않아요. 도구를 다시 받아 주세요.')
+    if tag and release['version'] != tag:
+        raise DiskError('받은 릴리스 정보가 고른 버전(%s)과 달라요.' % tag)
     release['files'].sort(key=lambda item: PATHS.index(item['path']))
     # 파일은 그 버전에 고정된 주소에서 받는다. 받는 사이에 새 릴리스가 올라와도 두 버전이 섞이지 않는다.
     if os.environ.get('KTTV_USB_BASE') or not release.get('base'):
-        release['base'] = base_url()
+        release['base'] = url
     return release
 
 
