@@ -256,8 +256,6 @@ class App:
             detail += '\n디버그 버전(%s)이에요. 개발과 문제 확인용이라 평소에는 정식 버전을 쓰세요.' % self.release['version']
         if self.extras:
             detail += '\n같이 설치: %s' % ', '.join(name for name, *_ in EXTRAS if name in self.extras)
-        else:
-            detail += '\n같이 설치할 파일은 고르지 않았어요. Google 앱과 Widevine 없이 설치돼요.'
         ttk.Label(self.body, text=title, font=('TkDefaultFont', 14, 'bold'), wraplength=WIDTH).grid(sticky='w')
         self.text(detail, pady=(8, 0))
         cancel, _ = self.buttons(('취소', self.show_list), (action, lambda: self.start(disk, task)))
