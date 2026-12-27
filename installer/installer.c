@@ -341,6 +341,22 @@ enum env_state { ENV_OTHER, ENV_STOCK, ENV_OURS };
 enum sys_state { SYS_UNKNOWN, SYS_STOCK, SYS_OURS };
 static enum env_state env_now;
 static enum sys_state sys_now;
+static int edition_now, edition_usb;	/* 설치된 것과 USB의 것이 태블릿 구성인가. TV 구성과 데이터가 호환되지 않는다 */
+
+/*
+ * 커널에 내장된 bootconfig에 태블릿 표시가 있는지 본다 (kt-table-tv의 tools/kernel/build.sh, KTTV_EDITION=tablet).
+ * 표시가 없으면 TV 구성이다. 이 표시가 생기기 전의 커널은 모두 TV 구성이다.
+ */
+static int is_tablet(int fd, uint64_t size)
+{
+	static const char mark[] = "androidboot.kttv.edition = \"tablet\"";
+
+	if (size > KERNEL_MAX)
+		size = KERNEL_MAX;
+	if (read_at(fd, chunk_buf, size, 0))
+		return -1;
+	return memmem(chunk_buf, size, mark, strlen(mark)) != NULL;
+}
 
 static enum env_state env_read(uint8_t *copy)
 {
@@ -409,7 +425,12 @@ static void check_device(void)
 	close(fd);
 	sys_now = !memcmp(buf_a + 1024, "\xe2\xe1\xf5\xe0", 4) ? SYS_OURS :
 		  !memcmp(buf_a + 1080, "\x53\xef", 2) ? SYS_STOCK : SYS_UNKNOWN;
-	say("device %s env=%d system=%d userdata=%llu MiB", device_id, env_now, sys_now,
+	fd = part_open_read(P_BOOT);
+	edition_now = is_tablet(fd, KERNEL_MAX);
+	close(fd);
+	if (edition_now < 0)
+		fail("내장 저장소를 읽다가 오류가 났어요. (p%d)", P_BOOT);
+	say("device %s env=%d system=%d tablet=%d userdata=%llu MiB", device_id, env_now, sys_now, edition_now,
 	    (unsigned long long)(part_bytes(P_DATA) >> 20));
 }
 
@@ -803,6 +824,18 @@ static void recheck(void)
 		fail("기기 정보가 바뀌었어요.");
 }
 
+static void edition_check(void)
+{
+	char sha[65];
+	uint64_t size;
+	int fd = payload_open("kernel.img", sha, &size);
+
+	edition_usb = is_tablet(fd, size);
+	close(fd);
+	if (edition_usb < 0)
+		fail("USB를 읽다가 오류가 났어요. 다른 USB를 써 보세요.");
+}
+
 static void install(int keep_data)
 {
 	char sha[65];
@@ -813,6 +846,10 @@ static void install(int keep_data)
 	lines(240, C_DIM, "끝날 때까지 전원과 USB를 뽑지 마세요.");
 	if (env_now != ENV_OURS)
 		fail("부팅 설정이 순정 상태예요. 먼저 순정 복원을 끝내 주세요.");
+	/* 커널을 맨 끝에 쓰므로, 끊긴 업데이트를 이어서 할 때도 기기의 표시는 업데이트하기 전의 것이다 */
+	edition_check();
+	if (keep_data && edition_usb != edition_now)
+		fail("설치된 LineageOS와 종류가 달라서 업데이트할 수 없어요.");
 	/* 하나라도 잘못됐으면 아무것도 쓰기 전에 멈춘다 */
 	payload_check("system.img");
 	payload_check("kernel.img");
@@ -1063,14 +1100,22 @@ static void work(const char *job)
 
 static void menu(void)
 {
-	char job[64], info[256], sha[65], *version = slurp(KTTV "/version.txt");
+	char job[64], info[512], sha[65], *version = slurp(KTTV "/version.txt");
 	uint64_t size;
 	int have = payload("system.img", sha, &size) && payload("kernel.img", sha, &size), saved = backup_ready();
 
+	if (have)
+		edition_check();
+	if (version)
+		strtok(version, "\r\n");
 	for (;;) {
-		snprintf(info, sizeof(info), "지금 상태: %s\n설치할 버전: %s\n순정 백업: %s",
-			 sys_now == SYS_OURS ? "LineageOS가 설치돼 있어요" : sys_now == SYS_STOCK ? "순정" : "알 수 없음",
-			 have ? (version ? strtok(version, "\r\n") : "-") : "설치 파일이 없어요", saved ? "있어요" : "없어요");
+		int other = have && sys_now == SYS_OURS && edition_usb != edition_now;
+
+		snprintf(info, sizeof(info), "지금 상태: %s\n설치할 버전: %s%s\n순정 백업: %s%s",
+			 sys_now == SYS_OURS ? edition_now ? "LineageOS 태블릿 버전이 설치돼 있어요" : "LineageOS가 설치돼 있어요" : sys_now == SYS_STOCK ? "순정" : "알 수 없음",
+			 have ? (version ? version : "-") : "설치 파일이 없어요", have && edition_usb ? " (태블릿 버전)" : "",
+			 saved ? "있어요" : "없어요",
+			 other ? "\n\n설치된 것과 종류가 달라서 업데이트할 수 없어요.\n바꾸려면 처음부터 설치하세요. 앱과 데이터가 모두 지워져요." : "");
 		page("기가지니 테이블TV 설치");
 		lines(260, C_TEXT, info);
 		if (sys_now == SYS_STOCK) {
@@ -1095,7 +1140,7 @@ static void menu(void)
 			if (pick == 2)
 				break;
 		} else {
-			struct button b[] = { { "업데이트", C_ACCENT, have && sys_now == SYS_OURS }, { "처음부터 설치", C_PANEL, have },
+			struct button b[] = { { "업데이트", C_ACCENT, have && sys_now == SYS_OURS && !other }, { "처음부터 설치", C_PANEL, have },
 					      { "순정 복원", C_PANEL, saved }, { "끝내기", C_PANEL, 1 } };
 			int pick = ask(b, 4);
 

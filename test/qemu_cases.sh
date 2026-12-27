@@ -60,6 +60,14 @@ PY
       qemu $1 wait:"page: 기가지니" shot:menu $OURS_UPDATE wait:"page: 업데이트할까요" $LAST wait:"page: 설치가 끝났어요" unplug reboot
       dd if="$W/$1/disk.img" of="$W/$1/data1" bs=1M skip=3061 count=600 status=none
       cmp "$W/$1/data0" "$W/$1/data1" && installed $1 && echo "데이터 그대로" ;;
+    switch)       # USB의 것이 다른 종류(TV와 태블릿)면 업데이트가 눌리지 않는다. 처음부터 설치는 된다
+      box $1 disk1.img usb1.img
+      qemu $1 wait:"page: 기가지니" sleep:1 shot:menu $OURS_UPDATE sleep:2 shot:still $OURS_FRESH wait:"page: 처음부터 설치할까요" $LAST \
+        wait:"p8 <-" wait:"page: 설치가 끝났어요" unplug reboot
+      installed $1 ;;
+    switch-job)   # 종류가 다른 USB로 바뀐 채 끊긴 업데이트를 이어서 하려 하면 아무것도 쓰지 않고 멈춘다
+      box $1 disk1.img usbjob.img
+      qemu $1 wait:"resume update" wait:"FAIL: 설치된 LineageOS와" shot:fail; same $1 disk1.img ;;
     restore)      # 순정 복원. 도중에 전원이 나갔다가 이어서
       box $1 disk1.img usb1.img
       qemu $1 wait:"page: 기가지니" $OURS_RESTORE wait:"page: 순정으로" shot:confirm $LAST wait:"step: 순정 시스템을" sleep:8 kill
