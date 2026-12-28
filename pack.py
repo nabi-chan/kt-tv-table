@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """릴리스에 올릴 파일을 만든다. 올리지는 않는다.
 
-사용법: pack.py --tag <버전> [--repo <계정>/<저장소>] <출력 폴더> tv=<USB 폴더> [tv-debug=…] [tablet=…] [tablet-debug=…]
+사용법: pack.py --tag <버전> [--repo <계정>/<저장소>] <출력 폴더> [tv=<USB 폴더>] [tv-debug=…] [tablet=…] [tablet-debug=…]
        pack.py --base <주소> <버전> …      올리기 전에 볼 때 (file:// 가능). --tag도 같이 준다
   예: pack.py --tag 1.0.3 out/ tv=usb-tv tv-debug=usb-tv-debug tablet=usb-tab tablet-debug=usb-tab-debug
 
 릴리스 하나에 빌드마다 ZIP이 하나씩 들어간다(TVOS-1.0.3.zip, TabletOS-1.0.3-debug.zip). ZIP의 내용은 USB에 들어갈 모양 그대로다.
 설치기는 GitHub의 최신 릴리스(releases/latest)의 TVOS 정식 버전을 기본으로 보고, 나머지도 고를 수 있다. 무엇을 받을지는 release.json이 정한다.
+tv가 없는 릴리스는 "Latest"로 올리면 안 된다. 설치기가 기본으로 받을 버전이 없어서 켜자마자 오류가 난다.
 
 USB 폴더는 make_usb.py --dist로 만들고 check_dist.py를 통과한 것이어야 한다.
 여기서도 정해진 파일만 있는지, 커널의 제조사 파일(BL31, board.bin) 자리가 비었는지 본다. 개인용 폴더(순정 백업, 로고, GApps용 커널)는 걸린다.
@@ -111,8 +112,10 @@ def main():
         raise SystemExit('출력 폴더가 비어 있지 않다: %s' % args.out)
     folders = dict(row.split('=', 1) for row in args.usb)
     names = {'tv': args.tag, 'tv-debug': args.tag + '-debug', 'tablet': args.tag + '-tablet', 'tablet-debug': args.tag + '-tablet-debug'}
-    if 'tv' not in folders or set(folders) - set(names) or len(folders) != len(args.usb):
-        raise SystemExit('빌드는 %s 중에서 준다. tv는 꼭 있어야 한다' % ', '.join(names))
+    if set(folders) - set(names) or len(folders) != len(args.usb):
+        raise SystemExit('빌드는 %s 중에서 한 번씩 준다' % ', '.join(names))
+    if 'tv' not in folders:
+        print('주의: TVOS 정식 버전이 없다. 이 릴리스를 "Latest"로 올리지 않는다')
 
     args.out.mkdir(parents=True, exist_ok=True)
     with concurrent.futures.ProcessPoolExecutor() as pool:
