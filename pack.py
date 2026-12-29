@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """릴리스에 올릴 파일을 만든다. 올리지는 않는다.
 
-사용법: pack.py --tag <버전> [--repo <계정>/<저장소>] <출력 폴더> [tv=<USB 폴더>] [tv-debug=…] [tablet=…] [tablet-debug=…]
+사용법: pack.py --tag <TVOS 버전> [--tablet-version <TabletOS 버전>] [--repo <계정>/<저장소>] <출력 폴더> [tv=<USB 폴더>] [tv-debug=…] [tablet=…] [tablet-debug=…]
        pack.py --base <주소> <버전> …      올리기 전에 볼 때 (file:// 가능). --tag도 같이 준다
-  예: pack.py --tag 1.0.3 out/ tv=usb-tv tv-debug=usb-tv-debug tablet=usb-tab tablet-debug=usb-tab-debug
+  예: pack.py --tag 1.0.5 --tablet-version 1.0.0 out/ tv=usb-tv tv-debug=usb-tv-debug tablet=usb-tab tablet-debug=usb-tab-debug
 
-릴리스 하나에 빌드마다 ZIP이 하나씩 들어간다(TVOS-1.0.3.zip, TabletOS-1.0.3-debug.zip). ZIP의 내용은 USB에 들어갈 모양 그대로다.
+릴리스 하나에 빌드마다 ZIP이 하나씩 들어간다(TVOS-1.0.5.zip, TabletOS-1.0.0-debug.zip). TabletOS 버전을 주지 않으면 태그와 같다. ZIP의 내용은 USB에 들어갈 모양 그대로다.
 설치기는 GitHub의 최신 릴리스(releases/latest)의 TVOS 정식 버전을 기본으로 보고, 나머지도 고를 수 있다. 무엇을 받을지는 release.json이 정한다.
 tv가 없는 릴리스는 "Latest"로 올리면 안 된다. 설치기가 기본으로 받을 버전이 없어서 켜자마자 오류가 난다.
 
@@ -94,13 +94,15 @@ def build(usb, name, paths, out):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--tag', required=True)
+    parser.add_argument('--tablet-version')
     parser.add_argument('--base')
     parser.add_argument('--repo', default='nabi-chan/kt-tv-table')
     parser.add_argument('out', type=pathlib.Path)
     parser.add_argument('usb', nargs='+')
     args = parser.parse_args()
-    if not re.fullmatch(r'\d+\.\d+\.\d+', args.tag) or not re.fullmatch(r'[\w.-]+/[\w.-]+', args.repo):
-        raise SystemExit('태그(1.0.0)나 저장소(계정/이름)가 이상하다: %s %s' % (args.tag, args.repo))
+    tablet = args.tablet_version or args.tag
+    if not all(re.fullmatch(r'\d+\.\d+\.\d+', version) for version in (args.tag, tablet)) or not re.fullmatch(r'[\w.-]+/[\w.-]+', args.repo):
+        raise SystemExit('버전(1.0.0)이나 저장소(계정/이름)가 이상하다: %s %s %s' % (args.tag, tablet, args.repo))
     if args.base:
         base = latest = args.base.rstrip('/')
     else:
@@ -111,7 +113,7 @@ def main():
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit('출력 폴더가 비어 있지 않다: %s' % args.out)
     folders = dict(row.split('=', 1) for row in args.usb)
-    names = {'tv': args.tag, 'tv-debug': args.tag + '-debug', 'tablet': args.tag + '-tablet', 'tablet-debug': args.tag + '-tablet-debug'}
+    names = {'tv': args.tag, 'tv-debug': args.tag + '-debug', 'tablet': tablet + '-tablet', 'tablet-debug': tablet + '-tablet-debug'}
     if set(folders) - set(names) or len(folders) != len(args.usb):
         raise SystemExit('빌드는 %s 중에서 한 번씩 준다' % ', '.join(names))
     if 'tv' not in folders:

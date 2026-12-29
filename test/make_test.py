@@ -239,7 +239,9 @@ class MakeTest(unittest.TestCase):
         row = lambda tag, draft=False, name='release.json': {'tag_name': tag, 'draft': draft, 'assets': [{'name': name}]}
         rows = [row('1.0.2-debug'), row('1.0.2'), row('1.0.3', draft=True), row('067.1-x'), row('1.0.1', name='other'), row('1.0.0-tablet'), row('1.0.0'),
                 {'tag_name': '1.0.4', 'draft': False, 'assets': [{'name': name} for name in (
-                    'release.json', 'TabletOS-1.0.4-debug.zip', 'TVOS-1.0.4.zip', 'TabletOS-1.0.4.zip', 'TVOS-1.0.4-debug.zip', 'TVOS-9.9.9.zip')]}]
+                    'release.json', 'TabletOS-1.0.4-debug.zip', 'TVOS-1.0.4.zip', 'TabletOS-1.0.4.zip', 'TVOS-1.0.4-debug.zip', 'TVOS-9.9.9.zip')]},
+                {'tag_name': '1.0.5', 'draft': False, 'assets': [{'name': name} for name in (
+                    'release.json', 'TabletOS-1.0.0.zip', 'TabletOS-1.0.0-debug.zip', 'TVOS-1.0.5.zip')]}]
         real, asked = core._open, []
 
         def fake(url, start=0):
@@ -253,7 +255,9 @@ class MakeTest(unittest.TestCase):
         del os.environ['KTTV_USB_BASE']
         core._open = fake
         try:
-            self.assertEqual(core.list_releases(), ['1.0.2-debug', '1.0.2', '1.0.0', '1.0.4', '1.0.4-tablet', '1.0.4-debug', '1.0.4-tablet-debug'])
+            self.assertEqual(core.list_releases(), ['1.0.2-debug', '1.0.2', '1.0.0', '1.0.4', '1.0.4-tablet', '1.0.4-debug', '1.0.4-tablet-debug',
+                                                    '1.0.5', '1.0.0-tablet', '1.0.0-tablet-debug'])
+            self.assertEqual((core.TAGS['1.0.0'], core.TAGS['1.0.0-tablet'], core.title('1.0.0-tablet')), ('1.0.0', '1.0.5', 'TabletOS 1.0.0'))
             self.assertEqual(core.TAGS['1.0.4-tablet-debug'], '1.0.4')
             self.assertEqual(asked, ['https://api.github.com/repos/a/b/releases?per_page=100'])
             found = core.load_release('1.0.2-debug')

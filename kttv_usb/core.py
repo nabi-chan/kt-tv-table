@@ -40,6 +40,7 @@ def _open(url, start=0):
 
 
 # 릴리스 하나에 여러 빌드가 들어 있다. 빌드의 이름은 1.0.3, 1.0.3-debug, 1.0.3-tablet, 1.0.3-tablet-debug이고, ZIP 이름은 아래와 같다.
+# TVOS와 TabletOS는 버전을 따로 센다. 태그는 TVOS의 버전이고, 1.0.5 릴리스에는 TabletOS 1.0.0(1.0.0-tablet)이 들어 있다.
 # 1.0.2까지는 빌드마다 릴리스가 따로 있고 ZIP이 없다. 그때는 태그가 빌드의 이름이다.
 ZIP = re.compile(r'(TVOS|TabletOS)-(\d+\.\d+\.\d+)(-debug)?\.zip')
 TAGS = {}       # 빌드의 이름 → 그것이 든 릴리스의 태그. list_releases와 load_release가 채운다
@@ -65,7 +66,7 @@ def list_releases():
                 tag, names = row['tag_name'], [asset['name'] for asset in row['assets']]
                 if row['draft'] or 'release.json' not in names or not re.fullmatch(r'\d+\.\d+\.\d+(-debug)?', tag):
                     continue
-                zips = [zip.groups() for zip in map(ZIP.fullmatch, names) if zip and zip.group(2) == tag]
+                zips = [zip.groups() for zip in map(ZIP.fullmatch, names) if zip and (zip.group(1) == 'TabletOS' or zip.group(2) == tag)]
                 builds = [number + ('-tablet' if kind == 'TabletOS' else '') + (debug or '') for kind, number, debug in zips] or [tag]
                 TAGS.update(dict.fromkeys(builds, tag))
                 found += sorted(builds, key=_order)

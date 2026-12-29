@@ -142,7 +142,7 @@ Google 앱, Widevine, KT 브랜드 자산, 순정 펌웨어가 포함된 이미�
 4. 네 가지 버전을 한 릴리스로 묶습니다. 디버그 버전은 `KTTV_VARIANT=userdebug`로, TabletOS는 `KTTV_DEVICE=ct1105_bw_tab`과 `KTTV_EDITION=tablet`(커널)으로 빌드합니다.
 
 ```sh
-python3 pack.py --tag <버전> <출력 폴더> tv=<USB 폴더> tv-debug=<USB 폴더> tablet=<USB 폴더> tablet-debug=<USB 폴더>
+python3 pack.py --tag <TVOS 버전> --tablet-version <TabletOS 버전> <출력 폴더> tv=<USB 폴더> tv-debug=<USB 폴더> tablet=<USB 폴더> tablet-debug=<USB 폴더>
 ```
 
-출력 폴더의 모든 파일을 같은 이름의 태그(예: `1.0.3`)로 만든 릴리스에 게시합니다. 최신 릴리스로 지정한 버전이 USB 만들기 프로그램의 기본값이 됩니다. 로그인하지 않고 내려받을 수 있는 저장소여야 합니다. 게시하기 전에 확인하려면 `--base file://<출력 폴더>`로 생성한 후 `sh <출력 폴더>/KttvUsb.sh`를 실행하십시오.
+출력 폴더의 모든 파일을 TVOS 버전과 같은 이름의 태그(예: `1.0.5`)로 만든 릴리스에 게시합니다. TVOS와 TabletOS는 버전을 따로 셉니다. 최신 릴리스로 지정한 버전이 USB 만들기 프로그램의 기본값이 됩니다. 로그인하지 않고 내려받을 수 있는 저장소여야 합니다. 게시하기 전에 확인하려면 `--base file://<출력 폴더>`로 생성한 후 `sh <출력 폴더>/KttvUsb.sh`를 실행하십시오.

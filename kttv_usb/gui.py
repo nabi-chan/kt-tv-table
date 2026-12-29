@@ -108,7 +108,7 @@ class App:
         self.fill_chooser()
 
     def name_release(self, tag):
-        return core.title(tag) + (' (최신)' if tag.split('-')[0] == self.latest else '')
+        return core.title(tag) + (' (최신)' if core.TAGS.get(tag, tag) == self.latest else '')
 
     def fill_chooser(self):
         if not self.latest:
